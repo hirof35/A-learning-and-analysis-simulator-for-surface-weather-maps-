@@ -1,0 +1,2950 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SYNOP WX-BRIEF | 地上天気図 解析・学習シミュレーター</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            wx: {
+              bg: '#060b14',
+              panel: '#0c1524',
+              card: '#111e33',
+              border: '#1e3352',
+              accent: '#38bdf8',
+              cyan: '#22d3ee',
+              amber: '#f59e0b',
+              red: '#ef4444',
+              blue: '#3b82f6',
+              purple: '#a855f7',
+              green: '#10b981'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* カスタムスクロールバー＆レーダーチャート風グリッド微調整 */
+    body {
+      background-color: #060b14;
+      color: #e2e8f0;
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      overflow-x: hidden;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0c1524;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e3352;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #2e4d7a;
+    }
+    .wx-glow {
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.12);
+    }
+    .canvas-container {
+      background: radial-gradient(circle at 50% 50%, #0b182b 0%, #050a12 100%);
+    }
+    input[type="range"] {
+      accent-color: #38bdf8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-sky-500/30 selection:text-sky-200">
+
+  <!-- トップヘッダー：航空気象ブリーフィング・気象庁地上解析端末風 -->
+  <header class="bg-wx-panel border-b border-wx-border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-400/40 flex items-center justify-center text-sky-400 shadow-inner">
+        <!-- 気象レーダー・等圧線アイコン SVG -->
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9" stroke-dasharray="3 2" />
+          <circle cx="12" cy="12" r="5" />
+          <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
+          <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-bold tracking-wider text-slate-100">
+            SYNOP WX-BRIEF <span class="text-sky-400 font-mono text-xs sm:text-sm">ASAS-JMA</span>
+          </h1>
+          <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+            SURFACE ANALYSIS SIMULATOR
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-400">地上天気図（国際式天気記号・前線・気圧配置・地衡風）解析学習端末</p>
+      </div>
+    </div>
+
+    <!-- 右側ステータス＆モード切替ボタン -->
+    <div class="flex items-center gap-2 flex-wrap">
+      <div class="hidden xl:flex items-center gap-3 px-3 py-1 rounded-md bg-wx-bg border border-wx-border text-xs font-mono text-slate-300">
+        <span class="text-slate-500">CHART:</span>
+        <span id="headerChartCode" class="text-sky-400 font-semibold">ASAS-01 (WINTER)</span>
+        <span class="text-slate-600">|</span>
+        <span class="text-slate-500">GRID:</span>
+        <span>10° LAT/LON</span>
+      </div>
+
+      <button id="btnOpenQuiz" class="px-3.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs sm:text-sm font-semibold flex items-center gap-2 transition cursor-pointer">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" />
+        </svg>
+        <span>実践演習・読解テスト (全10問)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- メインワークスペース：3カラム（左：プリセット＆レイヤー制御 / 中央：天気図キャンバス / 右：解析＆学習パネル） -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 max-w-[1920px] w-full mx-auto">
+
+    <!-- 左カラム：気圧配置プリセット＆レイヤー表示コントロール (3 cols on lg) -->
+    <aside class="lg:col-span-3 flex flex-col gap-3">
+      <!-- 1. 気圧配置プリセット選択 -->
+      <section class="bg-wx-panel border border-wx-border rounded-xl p-3.5 shadow-lg">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+            気圧配置プリセット (6パターン)
+          </h2>
+          <span class="text-[10px] font-mono text-slate-400">SYNOPTIC PATTERN</span>
+        </div>
+        <div id="presetList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
+          <!-- JSで6種類のプリセットボタンを動的生成 -->
+        </div>
+      </section>
+
+      <!-- 2. レイヤー表示切替コントロール -->
+      <section class="bg-wx-panel border border-wx-border rounded-xl p-3.5 shadow-lg">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+            解析レイヤー表示切替
+          </h2>
+          <button id="btnResetLayers" class="text-[11px] text-slate-400 hover:text-sky-300 underline cursor-pointer">標準に戻す</button>
+        </div>
+
+        <div class="space-y-2 text-xs">
+          <!-- 等圧線 -->
+          <label class="flex items-center justify-between p-2 rounded-lg bg-wx-card/70 hover:bg-wx-card border border-wx-border/70 cursor-pointer transition">
+            <div class="flex items-center gap-2.5">
+              <span class="w-3 h-3 rounded-sm bg-sky-400/20 border border-sky-400 flex items-center justify-center text-[9px] font-mono text-sky-300">P</span>
+              <div>
+                <div class="font-medium text-slate-200">等圧線・高低気圧中心</div>
+                <div class="text-[10px] text-slate-400">4hPa細線 / 20hPa太線 / H・L</div>
+              </div>
+            </div>
+            <input type="checkbox" id="layerIsobars" checked class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+          </label>
+
+          <!-- 前線記号 -->
+          <label class="flex items-center justify-between p-2 rounded-lg bg-wx-card/70 hover:bg-wx-card border border-wx-border/70 cursor-pointer transition">
+            <div class="flex items-center gap-2.5">
+              <span class="w-3 h-3 rounded-sm bg-rose-500/20 border border-rose-400 flex items-center justify-center text-[9px] font-mono text-rose-300">F</span>
+              <div>
+                <div class="font-medium text-slate-200">前線記号 (4種ベジェ描画)</div>
+                <div class="text-[10px] text-slate-400">寒冷・温暖・停滞・閉塞前線</div>
+              </div>
+            </div>
+            <input type="checkbox" id="layerFronts" checked class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+          </label>
+
+          <!-- 国際式天気記号 -->
+          <label class="flex items-center justify-between p-2 rounded-lg bg-wx-card/70 hover:bg-wx-card border border-wx-border/70 cursor-pointer transition">
+            <div class="flex items-center gap-2.5">
+              <span class="w-3 h-3 rounded-sm bg-emerald-500/20 border border-emerald-400 flex items-center justify-center text-[9px] font-mono text-emerald-300">S</span>
+              <div>
+                <div class="font-medium text-slate-200">国際式天気記号 (SYNOP)</div>
+                <div class="text-[10px] text-slate-400">風向矢羽根・天気・気温・気圧変化</div>
+              </div>
+            </div>
+            <input type="checkbox" id="layerSynop" checked class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+          </label>
+
+          <!-- 風向・風力ベクトルアニメーション -->
+          <label class="flex items-center justify-between p-2 rounded-lg bg-wx-card/70 hover:bg-wx-card border border-wx-border/70 cursor-pointer transition">
+            <div class="flex items-center gap-2.5">
+              <span class="w-3 h-3 rounded-sm bg-amber-500/20 border border-amber-400 flex items-center justify-center text-[9px] font-mono text-amber-300">W</span>
+              <div>
+                <div class="font-medium text-slate-200">風向・風力ベクトル流線</div>
+                <div class="text-[10px] text-slate-400">傾度風＋地表摩擦吹き込み角(約30°)</div>
+              </div>
+            </div>
+            <input type="checkbox" id="layerWind" checked class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+          </label>
+
+          <!-- 気団の勢力表示 -->
+          <label class="flex items-center justify-between p-2 rounded-lg bg-wx-card/70 hover:bg-wx-card border border-wx-border/70 cursor-pointer transition">
+            <div class="flex items-center gap-2.5">
+              <span class="w-3 h-3 rounded-sm bg-purple-500/20 border border-purple-400 flex items-center justify-center text-[9px] font-mono text-purple-300">A</span>
+              <div>
+                <div class="font-medium text-slate-200">気団の勢力オーバーレイ</div>
+                <div class="text-[10px] text-slate-400">シベリア・小笠原・オホーツク海・揚子江</div>
+              </div>
+            </div>
+            <input type="checkbox" id="layerAirMass" class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+          </label>
+        </div>
+
+        <!-- 凡例ミニバー -->
+        <div class="mt-3 pt-2.5 border-t border-wx-border/70 grid grid-cols-2 gap-1.5 text-[10px] text-slate-300">
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block w-3 h-0.5 bg-blue-500"></span><span>寒冷前線 (寒気南下)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block w-3 h-0.5 bg-red-500"></span><span>温暖前線 (暖気北上)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block w-3 h-0.5 bg-gradient-to-r from-blue-500 to-red-500"></span><span>停滞前線 (勢力均衡)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block w-3 h-0.5 bg-purple-500"></span><span>閉塞前線 (発達末期)</span>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 中央カラム：メインのインタラクティブ天気図キャンバス (5 cols on lg) -->
+    <section class="lg:col-span-5 flex flex-col gap-2.5">
+      <div class="bg-wx-panel border border-wx-border rounded-xl p-2.5 shadow-xl flex flex-col h-full wx-glow">
+        <!-- キャンバス上部ステータスバー -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-wx-border/80 text-xs">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono font-bold text-[11px]" id="mapTitleBadge">冬型：西高東低</span>
+            <span class="text-slate-300 font-medium text-xs truncate max-w-[220px] sm:max-w-none" id="mapSubtitle">シベリア高気圧と発達したアリューシャン低気圧</span>
+          </div>
+          <div class="flex items-center gap-2 font-mono text-[11px] text-slate-400">
+            <span id="cursorLatLon">35.0°N 135.0°E</span>
+            <span class="text-slate-600">|</span>
+            <span id="cursorEstPressure" class="text-cyan-400">1012 hPa</span>
+          </div>
+        </div>
+
+        <!-- インタラクティブキャンバス本体 -->
+        <div id="canvasWrapper" class="relative flex-1 min-h-[380px] sm:min-h-[460px] lg:min-h-[520px] rounded-lg overflow-hidden border border-wx-border canvas-container select-none">
+          <canvas id="weatherCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+
+          <!-- クイズターゲットモード時のオーバーレイプロンプト -->
+          <div id="quizCanvasBanner" class="hidden absolute top-3 left-3 right-3 bg-amber-950/90 border border-amber-400/70 text-amber-100 px-3.5 py-2 rounded-lg shadow-lg backdrop-blur-sm flex items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="animate-pulse w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+              <span id="quizCanvasPromptText" class="font-bold">地図上の該当する観測点または気圧中心をクリックしてください</span>
+            </div>
+            <span class="font-mono text-[11px] bg-amber-500/20 px-2 py-0.5 rounded border border-amber-400/40">MAP CLICK MODE</span>
+          </div>
+
+          <!-- 左下操作ガイド -->
+          <div class="absolute bottom-2.5 left-2.5 bg-wx-bg/85 backdrop-blur-md border border-wx-border/90 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 pointer-events-none">
+            <span class="text-sky-400 font-semibold">操作ヒント:</span> 観測地点（丸印）・L/H中心・前線をクリックまたはホバーで詳細解析
+          </div>
+
+          <!-- 右下縮尺＆投影情報 -->
+          <div class="absolute bottom-2.5 right-2.5 bg-wx-bg/85 backdrop-blur-md border border-wx-border/90 rounded-lg px-2.5 py-1 text-[10px] font-mono text-slate-400 pointer-events-none">
+            20°N–50°N / 115°E–155°E
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右カラム：天気図記号・前線・気圧配置の解説＆解析パネル (4 cols on lg) -->
+    <aside class="lg:col-span-4 bg-wx-panel border border-wx-border rounded-xl shadow-lg flex flex-col overflow-hidden">
+      <!-- タブヘッダー -->
+      <div class="grid grid-cols-3 border-b border-wx-border bg-wx-bg/60 text-xs font-semibold">
+        <button data-tab="inspector" class="right-tab active py-3 px-2 text-center border-b-2 border-sky-400 text-sky-300 bg-sky-500/10 transition cursor-pointer">
+          気象解析・地点詳細
+        </button>
+        <button data-tab="dictionary" class="right-tab py-3 px-2 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition cursor-pointer">
+          天気図記号・前線辞典
+        </button>
+        <button data-tab="simulator" class="right-tab py-3 px-2 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition cursor-pointer">
+          気圧傾度力＆風速計算
+        </button>
+      </div>
+
+      <!-- タブ1：気象解析・地点詳細 (Inspector) -->
+      <div id="tab-inspector" class="tab-content p-4 overflow-y-auto space-y-4 max-h-[720px]">
+        <!-- 現在の気圧配置 総観解説カード -->
+        <div class="bg-wx-card border border-wx-border rounded-xl p-3.5">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-sky-400">SYNOPTIC OVERVIEW</span>
+            <span id="overviewSeasonTag" class="text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">冬季・季節風</span>
+          </div>
+          <h3 id="overviewTitle" class="text-base font-bold text-white mb-2">西高東低（冬型の気圧配置）</h3>
+          <p id="overviewDesc" class="text-xs leading-relaxed text-slate-300 mb-3">
+            ユーラシア大陸に冷たく重いシベリア高気圧（1044hPa）が発達し、千島列島〜アリューシャン方面に発達した低気圧（976hPa）が位置する典型的な冬型です。日本付近では等圧線が南北に縦縞状に混み合い、強い北西の季節風が吹き荒れます。
+          </p>
+          <div class="grid grid-cols-2 gap-2 text-[11px]">
+            <div class="bg-wx-bg/80 p-2 rounded-lg border border-wx-border/70">
+              <div class="text-slate-400 mb-0.5">日本海側の天気</div>
+              <div id="overviewSeaOfJapan" class="font-semibold text-cyan-300">大雪・暴風雪（JPCZ発生）</div>
+            </div>
+            <div class="bg-wx-bg/80 p-2 rounded-lg border border-wx-border/70">
+              <div class="text-slate-400 mb-0.5">太平洋側の天気</div>
+              <div id="overviewPacific" class="font-semibold text-amber-300">乾燥した晴天・からっ風</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 選択要素の詳細データカード（観測地点 / 高低気圧 / 前線） -->
+        <div id="selectedEntityCard" class="bg-wx-card border border-sky-500/40 rounded-xl p-3.5 transition-all">
+          <div class="flex items-center justify-between mb-2">
+            <span id="entityTypeBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              SYNOP STATION / 地上観測点
+            </span>
+            <span id="entityCoords" class="text-[11px] font-mono text-slate-400">35.69°N 139.76°E</span>
+          </div>
+
+          <div class="flex items-start justify-between gap-3 mb-3">
+            <div>
+              <h4 id="entityTitle" class="text-base font-bold text-white">東京 (TOKYO / 47662)</h4>
+              <p id="entitySub" class="text-xs text-slate-400">関東地方・太平洋側代表観測点</p>
+            </div>
+            <!-- 選択観測点のSYNOP拡大プレビューSVG -->
+            <div id="synopZoomBox" class="w-20 h-20 rounded-lg bg-wx-bg border border-wx-border flex items-center justify-center shrink-0">
+              <!-- JSで拡大SYNOPシンボルを描画 -->
+            </div>
+          </div>
+
+          <!-- メトリクスグリッド -->
+          <div id="entityMetrics" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3 text-center">
+            <div class="bg-wx-bg p-2 rounded-lg border border-wx-border/70">
+              <div class="text-[10px] text-slate-400">天気</div>
+              <div id="metricWeather" class="text-xs font-bold text-amber-300 mt-0.5">快晴</div>
+            </div>
+            <div class="bg-wx-bg p-2 rounded-lg border border-wx-border/70">
+              <div class="text-[10px] text-slate-400">風向・風力</div>
+              <div id="metricWind" class="text-xs font-bold text-sky-300 mt-0.5">北西 25kt</div>
+            </div>
+            <div class="bg-wx-bg p-2 rounded-lg border border-wx-border/70">
+              <div class="text-[10px] text-slate-400">気温</div>
+              <div id="metricTemp" class="text-xs font-bold text-slate-100 mt-0.5">6.2 ℃</div>
+            </div>
+            <div class="bg-wx-bg p-2 rounded-lg border border-wx-border/70">
+              <div class="text-[10px] text-slate-400">海面気圧</div>
+              <div id="metricPress" class="text-xs font-bold text-cyan-300 mt-0.5">1012 hPa</div>
+            </div>
+          </div>
+
+          <!-- 気象メカニズム解説 -->
+          <div class="bg-wx-bg/90 rounded-lg p-3 border border-wx-border/80">
+            <div class="text-[11px] font-bold text-sky-400 mb-1 flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 16v-4M12 8h.01" />
+              </svg>
+              <span>気象学的メカニズム・解析ポイント</span>
+            </div>
+            <p id="entityAnalysisText" class="text-xs leading-relaxed text-slate-300">
+              日本海からの冷たく湿った北西季節風は、脊梁山脈（越後山脈・日本アルプス）にぶつかり日本海側に大雪を降らせた後、乾燥した空気となって関東平野へ吹き降ろします。このため東京では快晴・低湿度・強い北西風（からっ風）が観測されます。
+            </p>
+          </div>
+        </div>
+
+        <!-- 観測地点クイック選択リスト -->
+        <div>
+          <div class="text-[11px] font-bold text-slate-400 mb-2 flex items-center justify-between">
+            <span>主要観測点クイック切替</span>
+            <span class="font-mono text-[10px]">CLICK TO INSPECT</span>
+          </div>
+          <div id="stationQuickButtons" class="flex flex-wrap gap-1.5">
+            <!-- JSで生成 -->
+          </div>
+        </div>
+      </div>
+
+      <!-- タブ2：天気図記号・前線辞典 (Dictionary) -->
+      <div id="tab-dictionary" class="tab-content hidden p-4 overflow-y-auto space-y-4 max-h-[720px]">
+        <!-- 1. 前線4種の構造と断面図 (SVG図解) -->
+        <div class="bg-wx-card border border-wx-border rounded-xl p-3.5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400 mb-2">
+            1. 前線4種の立体断面構造＆気象変化
+          </h3>
+          <div class="grid grid-cols-4 gap-1 mb-3">
+            <button data-front-doc="cold" class="front-doc-btn active py-1.5 px-2 rounded bg-blue-500/20 border border-blue-400 text-blue-200 text-[11px] font-bold cursor-pointer">寒冷前線</button>
+            <button data-front-doc="warm" class="front-doc-btn py-1.5 px-2 rounded bg-wx-bg border border-wx-border text-slate-400 hover:text-slate-200 text-[11px] font-bold cursor-pointer">温暖前線</button>
+            <button data-front-doc="stationary" class="front-doc-btn py-1.5 px-2 rounded bg-wx-bg border border-wx-border text-slate-400 hover:text-slate-200 text-[11px] font-bold cursor-pointer">停滞前線</button>
+            <button data-front-doc="occluded" class="front-doc-btn py-1.5 px-2 rounded bg-wx-bg border border-wx-border text-slate-400 hover:text-slate-200 text-[11px] font-bold cursor-pointer">閉塞前線</button>
+          </div>
+
+          <!-- 前線立体断面SVGコンテナ -->
+          <div id="frontCrossSectionBox" class="bg-wx-bg border border-wx-border rounded-lg p-2 mb-2.5">
+            <!-- JSで立体構造SVGを動的描画 -->
+          </div>
+          <div id="frontDocDetails" class="text-xs text-slate-300 space-y-1.5 leading-relaxed">
+            <!-- JSで解説テキスト挿入 -->
+          </div>
+        </div>
+
+        <!-- 2. 国際式天気記号（SYNOPプロット構造） -->
+        <div class="bg-wx-card border border-wx-border rounded-xl p-3.5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-2">
+            2. 国際式天気記号 (SYNOP) の読み方
+          </h3>
+          <div class="flex flex-col sm:flex-row items-center gap-3 bg-wx-bg border border-wx-border rounded-lg p-3 mb-3">
+            <svg id="synopAnatomySvg" class="w-36 h-32 shrink-0" viewBox="0 0 150 130"></svg>
+            <ul class="text-[11px] text-slate-300 space-y-1">
+              <li><span class="text-amber-300 font-bold">● 左上 (TT):</span> 気温（℃）</li>
+              <li><span class="text-sky-300 font-bold">● 左中央 (ww):</span> 現在天気記号</li>
+              <li><span class="text-cyan-300 font-bold">● 右上 (PPP):</span> 海面気圧（下3桁・0.1hPa単位）</li>
+              <li><span class="text-purple-300 font-bold">● 右中央 (a):</span> 過去3時間の気圧変化傾向</li>
+              <li><span class="text-emerald-300 font-bold">● 中央円＆矢羽根:</span> 雲量(N)と風向・風力(kt)</li>
+            </ul>
+          </div>
+
+          <!-- 天気記号一覧グリッド -->
+          <div class="text-[11px] font-bold text-slate-400 mb-1.5">主要天気記号（クリックで詳細）</div>
+          <div id="weatherSymbolGrid" class="grid grid-cols-4 gap-1.5 mb-2">
+            <!-- JSで生成 -->
+          </div>
+          <div id="weatherSymbolDesc" class="text-[11px] text-slate-300 bg-wx-bg/80 p-2 rounded border border-wx-border/70">
+            記号をクリックすると観測基準（視程・降水強度・雲量など）が表示されます。
+          </div>
+        </div>
+
+        <!-- 3. 風力矢羽根（ノット換算表） -->
+        <div class="bg-wx-card border border-wx-border rounded-xl p-3.5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400 mb-2">
+            3. 風向矢羽根・風力ノット (kt) 基準
+          </h3>
+          <p class="text-[11px] text-slate-400 mb-2">
+            矢羽根は<strong class="text-slate-200">「風が吹いてくる方向」</strong>に伸びます。短矢羽根＝5kt、長矢羽根＝10kt、黒三角（ペナント）＝50ktを表します（1kt ≒ 0.514 m/s）。
+          </p>
+          <div id="windBarbTable" class="grid grid-cols-3 gap-1.5 text-[11px]">
+            <!-- JSで矢羽根SVG付きカードを自動生成 -->
+          </div>
+        </div>
+      </div>
+
+      <!-- タブ3：気圧傾度力＆風速計算シミュレーター (Simulator) -->
+      <div id="tab-simulator" class="tab-content hidden p-4 overflow-y-auto space-y-4 max-h-[720px]">
+        <div class="bg-wx-card border border-wx-border rounded-xl p-3.5">
+          <div class="flex items-center justify-between mb-1">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400">
+              地衡風・気圧傾度力シミュレーター
+            </h3>
+            <span class="text-[10px] font-mono text-slate-400">GEOSTROPHIC WIND</span>
+          </div>
+          <p class="text-[11px] text-slate-300 mb-3 leading-relaxed">
+            等圧線の間隔（距離 $\Delta n$）と気圧差（$\Delta P$）、緯度（コリオリパラメータ $f$）を調整し、気圧傾度力と地衡風速・地上予想風速の関係を体感できます。
+          </p>
+
+          <!-- ビジュアルキャンバス（等圧線間隔と風速ベクトル） -->
+          <div class="bg-wx-bg border border-wx-border rounded-lg p-2 mb-3">
+            <canvas id="pgfCanvas" class="w-full h-44 block rounded"></canvas>
+          </div>
+
+          <!-- スライダー群 -->
+          <div class="space-y-3 text-xs">
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">2点間の気圧差 ($\Delta P$)</span>
+                <span id="valDeltaP" class="font-mono font-bold text-sky-400">12 hPa</span>
+              </div>
+              <input type="range" id="sliderDeltaP" min="2" max="40" step="2" value="12" class="w-full cursor-pointer" />
+            </div>
+
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">2点間の距離 ($\Delta n$)</span>
+                <span id="valDeltaN" class="font-mono font-bold text-cyan-400">300 km</span>
+              </div>
+              <input type="range" id="sliderDeltaN" min="100" max="1000" step="25" value="300" class="w-full cursor-pointer" />
+            </div>
+
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">観測緯度 ($\phi$)</span>
+                <span id="valLat" class="font-mono font-bold text-amber-400">35°N (本州付近)</span>
+              </div>
+              <input type="range" id="sliderLat" min="15" max="60" step="5" value="35" class="w-full cursor-pointer" />
+            </div>
+          </div>
+
+          <!-- 計算結果パネル -->
+          <div class="mt-4 grid grid-cols-2 gap-2 text-center">
+            <div class="bg-wx-bg border border-wx-border rounded-lg p-2.5">
+              <div class="text-[10px] text-slate-400">上空の地衡風速 ($V_g$)</div>
+              <div id="resGeoWind" class="text-base font-mono font-bold text-sky-300 mt-0.5">37.3 m/s</div>
+              <div id="resGeoKnot" class="text-[11px] font-mono text-slate-400">(72.5 kt)</div>
+            </div>
+            <div class="bg-wx-bg border border-wx-border rounded-lg p-2.5">
+              <div class="text-[10px] text-slate-400">地上予想風速 (摩擦考慮 0.6倍)</div>
+              <div id="resSurfWind" class="text-base font-mono font-bold text-emerald-400 mt-0.5">22.4 m/s</div>
+              <div id="resBeaufort" class="text-[11px] font-semibold text-amber-300">風力9：大強風</div>
+            </div>
+          </div>
+
+          <!-- 物理式解説 -->
+          <div class="mt-3 bg-wx-bg/90 border border-wx-border/80 rounded-lg p-2.5 text-[11px] text-slate-300 space-y-1">
+            <div class="font-mono text-sky-400 text-[11px]">Vg = (1 / (ρ · f)) · (ΔP / Δn)</div>
+            <p class="leading-relaxed text-slate-400">
+              ※ 空気密度 $\rho \approx 1.25\,\text{kg/m}^3$、コリオリパラメータ $f = 2\Omega\sin\phi$。等圧線の間隔が狭いほど気圧傾度力が大きくなり、風速が急増します。地上では摩擦力により風速が約6割に減少し、等圧線を横切って低気圧側へ約30°吹き込みます。
+            </p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 実践演習・天気図読解テストモーダル (全10問) -->
+  <div id="quizModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-wx-panel border border-wx-border rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <!-- モーダルヘッダー -->
+      <div class="px-5 py-3.5 bg-wx-bg border-b border-wx-border flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold">
+            SYNOP EXAM
+          </span>
+          <h2 class="text-sm sm:text-base font-bold text-white">気象予報士・地上天気図 実践読解テスト</h2>
+        </div>
+        <button id="btnCloseQuiz" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- クイズ進行バー -->
+      <div class="px-5 pt-3 bg-wx-panel">
+        <div class="flex items-center justify-between text-xs mb-1.5">
+          <span id="quizProgressLabel" class="font-mono text-sky-400 font-bold">QUESTION 1 / 10</span>
+          <span id="quizScoreLabel" class="font-mono text-emerald-400">SCORE: 0</span>
+        </div>
+        <div class="w-full h-1.5 bg-wx-bg rounded-full overflow-hidden">
+          <div id="quizProgressBar" class="h-full bg-gradient-to-r from-sky-400 to-cyan-300 transition-all duration-300" style="width: 10%;"></div>
+        </div>
+      </div>
+
+      <!-- クイズ本文エリア -->
+      <div id="quizBody" class="p-5 overflow-y-auto space-y-4 flex-1">
+        <!-- 問題カテゴリ＆パターン表示 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="quizCategoryBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+            気圧配置の判別
+          </span>
+          <span id="quizMapSyncHint" class="text-[11px] text-slate-400">
+            ※ 背景の天気図は自動的に対象事例へ同期されています
+          </span>
+        </div>
+
+        <!-- 問題文 -->
+        <p id="quizQuestionText" class="text-sm sm:text-base font-bold text-slate-100 leading-relaxed">
+          問題文がここに表示されます。
+        </p>
+
+        <!-- 問題用ミニビジュアル（SYNOP記号問題などの場合表示） -->
+        <div id="quizVisualBox" class="hidden bg-wx-bg border border-wx-border rounded-xl p-3 flex items-center justify-center">
+        </div>
+
+        <!-- 4択選択肢エリア -->
+        <div id="quizOptionsContainer" class="space-y-2">
+          <!-- JSで選択肢ボタン生成 -->
+        </div>
+
+        <!-- 図上クリック問題用ボタン（図上クリック問題の時のみ表示） -->
+        <div id="quizMapClickTriggerBox" class="hidden">
+          <button id="btnActivateMapClick" class="w-full py-3 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            <span>モーダルを一時最小化して天気図上をクリックする</span>
+          </button>
+        </div>
+
+        <!-- 解説ボックス（回答後に表示） -->
+        <div id="quizExplanationBox" class="hidden rounded-xl p-3.5 border text-xs leading-relaxed space-y-1">
+          <div id="quizResultHeadline" class="font-bold text-sm"></div>
+          <p id="quizExplanationText" class="text-slate-200"></p>
+        </div>
+      </div>
+
+      <!-- 結果サマリー画面（10問終了後に表示） -->
+      <div id="quizResultSummary" class="hidden p-6 text-center space-y-4 overflow-y-auto">
+        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-sky-300 text-2xl font-mono font-bold" id="finalRankBadge">
+          S
+        </div>
+        <div>
+          <div class="text-xs font-mono text-slate-400 uppercase tracking-widest">FINAL ASSESSMENT</div>
+          <h3 id="finalRankTitle" class="text-xl font-bold text-white mt-1">気象予報士級マスター</h3>
+          <p id="finalScoreText" class="text-sm text-sky-300 font-mono mt-1">10問中 10問正解 (100点)</p>
+        </div>
+        <p id="finalRankComment" class="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
+          総観規模の気圧配置から前線構造、国際式天気記号（SYNOP）の細部まで完璧に読み解けています。
+        </p>
+        <div class="pt-2 flex justify-center gap-3">
+          <button id="btnRetryQuiz" class="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs transition cursor-pointer">
+            もう一度挑戦する（シャッフル）
+          </button>
+          <button id="btnFinishQuiz" class="px-5 py-2.5 rounded-xl bg-wx-card hover:bg-slate-800 text-slate-200 border border-wx-border font-semibold text-xs transition cursor-pointer">
+            解析画面に戻る
+          </button>
+        </div>
+      </div>
+
+      <!-- モーダルフッター -->
+      <div id="quizFooter" class="px-5 py-3 bg-wx-bg border-t border-wx-border flex items-center justify-between">
+        <button id="btnShuffleRestart" class="text-xs text-slate-400 hover:text-sky-300 cursor-pointer">最初からやり直す</button>
+        <button id="btnNextQuestion" class="hidden px-5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs transition cursor-pointer">
+          次の問題へ →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 最小化中の図上クリック問題復帰フローティングバー -->
+  <div id="floatingQuizReturnBar" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-amber-950/95 border-2 border-amber-400 text-amber-100 px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-3 text-xs">
+    <span class="font-bold" id="floatingPromptShort">問題対象を地図上でクリック！</span>
+    <button id="btnRestoreQuizModal" class="px-3 py-1 rounded-full bg-amber-400 text-slate-950 font-bold hover:bg-amber-300 cursor-pointer">
+      問題画面に戻る
+    </button>
+  </div>
+
+  <!-- アプリケーション本体スクリプト -->
+  <script>
+    /**
+     * ============================================================================
+     * SYNOP WX-BRIEF : 地上天気図 解析・学習シミュレーター
+     * 単一HTML完結型アプリケーション
+     * ============================================================================
+     */
+
+    // --------------------------------------------------------------------------
+    // 1. 地図投影＆精密ポリゴン座標データ (20°N - 50°N, 115°E - 155°E)
+    // --------------------------------------------------------------------------
+    const MAP_BOUNDS = {
+      minLon: 115.0,
+      maxLon: 155.0,
+      minLat: 20.0,
+      maxLat: 50.0
+    };
+
+    // 日本列島・朝鮮半島・中国東部・サハリン・台湾・千島列島の高精細ポリゴン座標 [lon, lat]
+    const COASTLINE_POLYGONS = [
+      {
+        name: '北海道',
+        points: [
+          [140.1, 41.4], [140.4, 42.1], [139.8, 42.6], [140.3, 43.3], [141.3, 43.4],
+          [141.6, 44.3], [141.7, 45.4], [142.2, 45.3], [143.3, 44.3], [144.3, 44.0],
+          [145.3, 44.3], [145.8, 43.4], [144.8, 42.9], [143.6, 42.5], [143.2, 41.9],
+          [142.0, 42.4], [141.3, 42.5], [140.9, 41.8], [140.1, 41.4]
+        ]
+      },
+      {
+        name: '本州',
+        points: [
+          [140.9, 41.5], [140.3, 41.2], [140.0, 40.5], [139.8, 39.6], [139.4, 38.5],
+          [138.8, 37.9], [137.3, 36.8], [137.2, 37.5], [136.7, 37.2], [136.1, 36.1],
+          [135.7, 35.6], [134.8, 35.6], [133.2, 35.5], [132.1, 34.8], [130.9, 34.0],
+          [131.3, 33.9], [132.3, 34.2], [133.5, 34.5], [134.8, 34.7], [135.4, 34.6],
+          [135.1, 33.8], [135.8, 33.4], [136.3, 34.1], [136.9, 34.6], [137.4, 34.6],
+          [138.3, 34.6], [138.8, 34.6], [139.1, 35.1], [139.7, 35.3], [139.8, 35.6],
+          [140.1, 35.1], [140.8, 35.7], [140.6, 36.4], [140.9, 37.2], [141.0, 38.1],
+          [141.6, 38.4], [142.0, 39.6], [141.5, 40.5], [141.4, 41.4], [140.9, 41.5]
+        ]
+      },
+      {
+        name: '四国',
+        points: [
+          [132.1, 33.4], [132.8, 33.9], [133.6, 34.0], [134.6, 34.2], [134.7, 33.8],
+          [134.2, 33.3], [133.5, 33.5], [133.0, 32.8], [132.5, 32.9], [132.1, 33.4]
+        ]
+      },
+      {
+        name: '九州',
+        points: [
+          [130.9, 33.9], [130.1, 33.5], [129.6, 33.1], [129.8, 32.6], [130.3, 32.2],
+          [130.2, 31.3], [130.7, 31.0], [131.1, 31.4], [131.5, 32.0], [131.9, 33.0],
+          [131.6, 33.5], [130.9, 33.9]
+        ]
+      },
+      {
+        name: '沖縄本島',
+        points: [
+          [127.6, 26.1], [127.8, 26.5], [128.2, 26.8], [128.3, 26.6], [127.9, 26.2], [127.6, 26.1]
+        ]
+      },
+      {
+        name: '石垣・宮古諸島',
+        points: [
+          [124.1, 24.3], [124.3, 24.5], [124.2, 24.3], [124.1, 24.3]
+        ]
+      },
+      {
+        name: 'サハリン（樺太）',
+        points: [
+          [142.0, 46.0], [141.9, 47.5], [142.1, 49.0], [142.2, 50.0], [143.6, 50.0],
+          [143.3, 48.5], [142.8, 47.0], [143.5, 46.2], [142.8, 46.4], [142.0, 46.0]
+        ]
+      },
+      {
+        name: '千島列島（国後・択捉）',
+        points: [
+          [145.6, 43.8], [146.5, 44.4], [147.2, 44.6], [148.6, 45.3], [148.9, 45.1],
+          [147.6, 44.3], [146.2, 43.7], [145.6, 43.8]
+        ]
+      },
+      {
+        name: '台湾',
+        points: [
+          [120.1, 23.0], [120.4, 24.2], [121.5, 25.2], [121.9, 24.9], [121.6, 23.8],
+          [120.9, 22.0], [120.5, 22.2], [120.1, 23.0]
+        ]
+      },
+      {
+        name: '朝鮮半島・中国東部・沿海州',
+        points: [
+          [115.0, 50.0], [135.0, 50.0], [136.5, 48.0], [135.2, 45.0], [133.0, 42.8],
+          [130.6, 42.3], [129.4, 40.5], [127.6, 39.2], [128.5, 38.0], [129.4, 36.0],
+          [129.0, 35.1], [127.5, 34.6], [126.3, 34.4], [126.5, 36.2], [126.6, 37.5],
+          [125.0, 38.0], [124.4, 39.9], [122.5, 39.5], [121.3, 38.9], [122.0, 40.5],
+          [120.0, 40.0], [118.0, 39.0], [119.5, 37.5], [122.5, 37.3], [121.2, 36.5],
+          [119.5, 35.0], [120.5, 33.0], [121.9, 31.2], [121.5, 29.8], [120.8, 28.0],
+          [119.6, 26.0], [118.2, 24.5], [116.5, 23.3], [115.0, 22.6], [115.0, 50.0]
+        ]
+      }
+    ];
+
+    // 主要地上観測点マスター座標
+    const BASE_STATIONS = [
+      { id: '47401', name: '稚内', en: 'WAKKANAI', lon: 141.68, lat: 45.41, region: '北海道北部・宗谷海峡' },
+      { id: '47412', name: '札幌', en: 'SAPPORO', lon: 141.33, lat: 43.06, region: '北海道石狩平野' },
+      { id: '47420', name: '根室', en: 'NEMURO', lon: 145.58, lat: 43.33, region: '北海道東部・太平洋岸' },
+      { id: '47582', name: '秋田', en: 'AKITA', lon: 140.10, lat: 39.72, region: '東北日本海側' },
+      { id: '47590', name: '仙台', en: 'SENDAI', lon: 140.90, lat: 38.26, region: '東北太平洋側' },
+      { id: '47600', name: '輪島', en: 'WAJIMA', lon: 136.90, lat: 37.39, region: '北陸・能登半島' },
+      { id: '47662', name: '東京', en: 'TOKYO', lon: 139.76, lat: 35.69, region: '関東平野・太平洋側' },
+      { id: '47636', name: '名古屋', en: 'NAGOYA', lon: 136.96, lat: 35.17, region: '東海・濃尾平野' },
+      { id: '47772', name: '大阪', en: 'OSAKA', lon: 135.52, lat: 34.68, region: '近畿・瀬戸内東部' },
+      { id: '47746', name: '鳥取', en: 'TOTTORI', lon: 134.24, lat: 35.49, region: '山陰・日本海側' },
+      { id: '47891', name: '高松', en: 'TAKAMATSU', lon: 134.05, lat: 34.32, region: '四国・瀬戸内海沿岸' },
+      { id: '47807', name: '福岡', en: 'FUKUOKA', lon: 130.38, lat: 33.58, region: '九州北部・玄界灘' },
+      { id: '47827', name: '鹿児島', en: 'KAGOSHIMA', lon: 130.55, lat: 31.55, region: '九州南部' },
+      { id: '47936', name: '那覇', en: 'NAHA', lon: 127.69, lat: 26.21, region: '沖縄本島・南西諸島' },
+      { id: '47971', name: '父島', en: 'CHICHIJIMA', lon: 142.19, lat: 27.09, region: '小笠原諸島' },
+      { id: '47108', name: 'ソウル', en: 'SEOUL', lon: 126.97, lat: 37.57, region: '朝鮮半島中部' },
+      { id: '58362', name: '上海', en: 'SHANGHAI', lon: 121.47, lat: 31.23, region: '中国東部・長江河口' }
+    ];
+
+    // --------------------------------------------------------------------------
+    // 2. 気圧配置6パターンプリセットデータ（等圧線場・高低気圧・前線・SYNOP・解説）
+    // --------------------------------------------------------------------------
+    const WEATHER_PRESETS = {
+      winter: {
+        id: 'winter',
+        code: 'ASAS-01 (WINTER)',
+        name: '西高東低（冬型の気圧配置）',
+        shortTitle: '冬型：西高東低',
+        seasonTag: '冬季・北西季節風',
+        subtitle: 'シベリア高気圧 (1044hPa) とアリューシャン低気圧 (976hPa)',
+        overview: 'ユーラシア大陸に冷たく重いシベリア高気圧（1044hPa）が発達し、千島列島〜アリューシャン方面に猛烈に発達した低気圧（976hPa）が位置する典型的な冬型です。日本付近では等圧線が南北に縦縞状に混み合い、強い北西の季節風が吹き荒れます。',
+        seaOfJapanWeather: '大雪・暴風雪（日本海寒帯気団収束帯）',
+        pacificWeather: '乾燥した晴天・強いからっ風',
+        centers: [
+          { id: 'H1', type: 'H', lon: 118.0, lat: 44.0, pressure: 1044, label: '高 (シベリア高気圧)', move: 'ほとんど停滞', desc: '放射冷却により大陸上で冷却された冷たく重いシベリア気団の中心。非常に高い気圧を示します。' },
+          { id: 'L1', type: 'L', lon: 151.0, lat: 46.5, pressure: 976, label: '低 (発達した低気圧)', move: '東北東へ 35km/h', desc: '日本付近を通過後に急速に発達した温帯低気圧。中心気圧が低く、周辺に暴風域を伴います。' }
+        ],
+        fronts: [
+          {
+            id: 'F_OCC_1', type: 'occluded',
+            points: [[151.0, 46.5], [153.2, 45.0], [154.5, 43.2]],
+            name: '閉塞前線',
+            desc: '低気圧の東側で寒冷前線が温暖前線に追いついて形成された閉塞前線。低気圧の発達が最盛期〜末期にあることを示します。'
+          },
+          {
+            id: 'F_COLD_1', type: 'cold',
+            points: [[154.5, 43.2], [151.0, 38.5], [146.5, 33.0], [141.0, 28.5]],
+            name: '寒冷前線',
+            desc: '日本の東海上へ抜けた寒冷前線。前線の後面には強い寒気団（シベリア気団）が流入しています。'
+          }
+        ],
+        airMasses: [
+          { name: 'シベリア気団 (cP)', sub: '寒冷・乾燥', lon: 123, lat: 43, rx: 11, ry: 7, color: 'rgba(56, 189, 248, 0.22)', border: '#38bdf8' },
+          { name: '小笠原気団 (mT)', sub: '温暖・湿潤（後退）', lon: 146, lat: 23, rx: 8, ry: 4.5, color: 'rgba(249, 115, 22, 0.16)', border: '#fb923c' }
+        ],
+        stations: {
+          '47401': { weather: 'snow_heavy', weatherText: '大雪', windDir: 315, windKt: 35, temp: -6.4, press: 998, tend: 'falling_then_rising', analysis: '低気圧に近く等圧線間隔が非常に狭いため、北西の暴風雪となっています。' },
+          '47412': { weather: 'snow', weatherText: '雪', windDir: 300, windKt: 25, temp: -4.8, press: 1002, tend: 'rising', analysis: '石狩湾からの雪雲が次々と流入し、断続的に雪が降っています。' },
+          '47420': { weather: 'snow', weatherText: '雪', windDir: 290, windKt: 30, temp: -5.1, press: 994, tend: 'rising', analysis: '発達した低気圧の影響で気圧が低く、強い西北西の風が吹いています。' },
+          '47582': { weather: 'snow', weatherText: '雪', windDir: 290, windKt: 25, temp: -1.2, press: 1008, tend: 'rising', analysis: '対馬暖流から水蒸気補給を受けた季節風により、日本海側で降雪が続いています。' },
+          '47590': { weather: 'partly_cloudy', weatherText: '晴', windDir: 290, windKt: 20, temp: 2.8, press: 1007, tend: 'rising', analysis: '奥羽山脈を越えた乾燥風が吹き降り、太平洋側の仙台は晴れています。' },
+          '47600': { weather: 'snow_heavy', weatherText: '大雪', windDir: 315, windKt: 30, temp: -0.5, press: 1012, tend: 'steady', analysis: 'シベリア気団が暖かい日本海上で変質し、対流雲が発達して大雪をもたらしています。' },
+          '47662': { weather: 'clear', weatherText: '快晴', windDir: 315, windKt: 20, temp: 6.2, press: 1012, tend: 'rising', analysis: '脊梁山脈で水蒸気を落とした乾いた北西季節風（からっ風）が吹き、快晴・低湿度です。' },
+          '47636': { weather: 'partly_cloudy', weatherText: '晴', windDir: 315, windKt: 20, temp: 5.5, press: 1015, tend: 'rising', analysis: '伊吹おろしの冷たい北西風が吹いていますが、天気は概ね晴れです。' },
+          '47772': { weather: 'partly_cloudy', weatherText: '晴', windDir: 290, windKt: 15, temp: 6.8, press: 1017, tend: 'steady', analysis: '中国山地が雪雲を遮るため晴れ間が広がりますが、北西風が冷たく感じられます。' },
+          '47746': { weather: 'snow', weatherText: '雪', windDir: 315, windKt: 25, temp: 0.4, press: 1018, tend: 'rising', analysis: '日本海からの季節風が直接吹き付け、山陰地方では雪となっています。' },
+          '47891': { weather: 'partly_cloudy', weatherText: '晴', windDir: 290, windKt: 15, temp: 6.5, press: 1019, tend: 'steady', analysis: '瀬戸内海沿岸は冬型時に晴天率が高く、乾燥した晴れが続きます。' },
+          '47807': { weather: 'cloudy', weatherText: '曇', windDir: 330, windKt: 20, temp: 4.9, press: 1023, tend: 'rising', analysis: '朝鮮半島から吹き出す寒気による筋状の雲（層積雲）に覆われています。' },
+          '47827': { weather: 'partly_cloudy', weatherText: '晴', windDir: 330, windKt: 15, temp: 8.4, press: 1023, tend: 'steady', analysis: '高気圧の張り出し圏内で、冷たい北風ながら晴れています。' },
+          '47936': { weather: 'cloudy', weatherText: '曇', windDir: 20, windKt: 20, temp: 15.2, press: 1022, tend: 'steady', analysis: '東シナ海を渡る冷たい北東風により、沖縄本島は雲が広がりやすい天気です。' },
+          '47971': { weather: 'rain', weatherText: '雨', windDir: 225, windKt: 20, temp: 19.5, press: 1014, tend: 'falling', analysis: '南下する寒冷前線の接近に伴い、南西風とともに雨が降っています。' },
+          '47108': { weather: 'clear', weatherText: '快晴', windDir: 315, windKt: 15, temp: -7.8, press: 1031, tend: 'rising', analysis: '大陸の高気圧圏内にあり、放射冷却も加わって厳しい寒さの快晴です。' },
+          '58362': { weather: 'clear', weatherText: '快晴', windDir: 340, windKt: 15, temp: 2.1, press: 1034, tend: 'rising', analysis: '高気圧の東縁にあたり、乾燥した北寄りの風で快晴となっています。' }
+        }
+      },
+
+      baiu: {
+        id: 'baiu',
+        code: 'ASAS-02 (BAIU-FRONT)',
+        name: '梅雨前線（停滞前線型）',
+        shortTitle: '梅雨：停滞前線型',
+        seasonTag: '初夏・梅雨期',
+        subtitle: 'オホーツク海高気圧と太平洋高気圧に挟まれた東西の停滞前線',
+        overview: '北東の冷湿なオホーツク海高気圧（1024hPa）と、南東の暖湿な太平洋高気圧（1022hPa）の勢力が拮抗し、本州南岸〜東シナ海にかけて東西に長い停滞前線（梅雨前線）が形成されています。前線に向かって南から非常に暖かく湿った空気（相当温位の高い気流）が流入し、大雨・線状降水帯のリスクが高まっています。',
+        seaOfJapanWeather: '曇り〜オホーツク海気団の影響で肌寒い',
+        pacificWeather: '活発な雨雲・雷を伴う激しい雨',
+        centers: [
+          { id: 'H_OKH', type: 'H', lon: 147.0, lat: 46.5, pressure: 1024, label: '高 (オホーツク海高気圧)', move: 'ほとんど停滞', desc: '冷たく湿ったオホーツク海気団を伴う背の低い高気圧。北日本〜関東に冷涼な北東気流（やませ）を送ります。' },
+          { id: 'H_PAC', type: 'H', lon: 146.0, lat: 25.5, pressure: 1022, label: '高 (太平洋高気圧)', move: 'ほとんど停滞', desc: '高温多湿な小笠原気団の中心。縁辺を回る南西風が多量の水蒸気を梅雨前線へ供給します。' },
+          { id: 'L_BAIU', type: 'L', lon: 131.0, lat: 32.0, pressure: 1004, label: '低 (前線上のキンク/小低気圧)', move: '東へ 25km/h', desc: '停滞前線上に発生した波動（小低気圧）。東進しながら周辺に集中豪雨をもたらします。' }
+        ],
+        fronts: [
+          {
+            id: 'F_STAT_1', type: 'stationary',
+            points: [[118.0, 28.5], [124.5, 30.2], [131.0, 32.0], [137.0, 33.2], [143.5, 34.0], [150.0, 34.5]],
+            name: '停滞前線（梅雨前線）',
+            desc: '北側の冷気団と南側の暖気団の勢力が釣り合い、同じ場所に停滞する前線。前線の南側からの水蒸気流入により線状降水帯が発生しやすい状態です。'
+          }
+        ],
+        airMasses: [
+          { name: 'オホーツク海気団 (mP)', sub: '寒冷・湿潤（やませ）', lon: 145, lat: 44, rx: 9, ry: 5.5, color: 'rgba(34, 211, 238, 0.20)', border: '#22d3ee' },
+          { name: '小笠原気団 (mT)', sub: '高温・多湿', lon: 141, lat: 25, rx: 11, ry: 6, color: 'rgba(244, 63, 94, 0.20)', border: '#f43f5e' }
+        ],
+        stations: {
+          '47401': { weather: 'partly_cloudy', weatherText: '晴', windDir: 70, windKt: 10, temp: 14.5, press: 1022, tend: 'steady', analysis: 'オホーツク海高気圧の圏内で比較的穏やかな天気ですが、気温は低めです。' },
+          '47412': { weather: 'partly_cloudy', weatherText: '晴', windDir: 90, windKt: 10, temp: 16.8, press: 1021, tend: 'steady', analysis: '冷涼な東寄りの風が吹き、初夏としては爽やかな陽気です。' },
+          '47420': { weather: 'fog', weatherText: '霧', windDir: 60, windKt: 15, temp: 10.2, press: 1023, tend: 'steady', analysis: 'オホーツク海高気圧から吹き出す冷湿な北東風により、濃霧が発生しています。' },
+          '47582': { weather: 'cloudy', weatherText: '曇', windDir: 70, windKt: 10, temp: 17.5, press: 1018, tend: 'steady', analysis: '上層の湿った空気により厚い雲に覆われています。' },
+          '47590': { weather: 'drizzle', weatherText: '霧雨', windDir: 50, windKt: 15, temp: 14.8, press: 1019, tend: 'steady', analysis: '冷湿な北東気流「やませ」が吹き込み、霧雨で肌寒い天気です。' },
+          '47600': { weather: 'cloudy', weatherText: '曇', windDir: 60, windKt: 10, temp: 18.4, press: 1015, tend: 'falling', analysis: '前線の北側に位置し、北東の風が吹いています。' },
+          '47662': { weather: 'rain', weatherText: '雨', windDir: 60, windKt: 15, temp: 18.2, press: 1013, tend: 'falling', analysis: '前線のすぐ北側に位置し、冷たい北東風の上を暖湿気が滑昇して本降りの雨となっています。' },
+          '47636': { weather: 'rain_heavy', weatherText: '強い雨', windDir: 90, windKt: 15, temp: 19.6, press: 1010, tend: 'falling', analysis: '梅雨前線が南岸に停滞し、活発な雨雲がかかり続けています。' },
+          '47772': { weather: 'rain_heavy', weatherText: '強い雨', windDir: 80, windKt: 15, temp: 20.1, press: 1009, tend: 'falling', analysis: '前線上の小低気圧の接近に伴い、断続的に激しい雨が降っています。' },
+          '47746': { weather: 'rain', weatherText: '雨', windDir: 50, windKt: 15, temp: 18.9, press: 1011, tend: 'falling', analysis: '前線の北側で北東風が卓越し、しとしとと雨が降っています。' },
+          '47891': { weather: 'rain_heavy', weatherText: '強い雨', windDir: 110, windKt: 15, temp: 20.8, press: 1008, tend: 'falling', analysis: '前線帯の活発な対流雲が通過し、降水量が急増しています。' },
+          '47807': { weather: 'thunder', weatherText: '雷雨', windDir: 210, windKt: 20, temp: 23.4, press: 1005, tend: 'falling', analysis: '前線上の低気圧に近く、南西からの暖湿気流入により積乱雲が発達し雷雨となっています。' },
+          '47827': { weather: 'thunder', weatherText: '激しい雷雨', windDir: 225, windKt: 25, temp: 25.1, press: 1007, tend: 'falling', analysis: '太平洋高気圧の縁辺を回る非常に湿った南西風（下層ジェット）が流入し、線状降水帯の危険度が高い状態です。' },
+          '47936': { weather: 'clear', weatherText: '快晴', windDir: 180, windKt: 15, temp: 29.8, press: 1016, tend: 'steady', analysis: '梅雨前線の南側・太平洋高気圧の圏内に入り、夏空が広がっています（梅雨明けの気圧配置）。' },
+          '47971': { weather: 'clear', weatherText: '快晴', windDir: 160, windKt: 10, temp: 28.5, press: 1020, tend: 'steady', analysis: '小笠原気団の中心に近く、安定した晴天です。' },
+          '47108': { weather: 'partly_cloudy', weatherText: '晴', windDir: 45, windKt: 10, temp: 22.0, press: 1014, tend: 'steady', analysis: '前線帯より北に位置し、比較的穏やかな天気です。' },
+          '58362': { weather: 'rain', weatherText: '雨', windDir: 135, windKt: 15, temp: 22.5, press: 1008, tend: 'falling', analysis: '中国大陸から伸びる梅雨前線の影響で雨となっています。' }
+        }
+      },
+
+      nangan: {
+        id: 'nangan',
+        code: 'ASAS-03 (SOUTH-COAST LOW)',
+        name: '南岸低気圧（太平洋側雪/雨パターン）',
+        shortTitle: '春・冬：南岸低気圧',
+        seasonTag: '晩冬〜早春',
+        subtitle: '本州南岸を東進する発達中の温帯低気圧と前線帯',
+        overview: '東シナ海で発生した温帯低気圧が、暖かい黒潮上を東〜東北東へ進みながら発達しています。北側の冷たい大陸高気圧（1028hPa）が本州付近に寒気を残しているため、関東甲信などの太平洋側平地でも気温が0〜2℃前後まで下がると大雪になる典型的な「南岸低気圧」の配置です。',
+        seaOfJapanWeather: '曇り〜山沿いで雪',
+        pacificWeather: '広範囲で本降りの雨または大雪',
+        centers: [
+          { id: 'L_NAN', type: 'L', lon: 135.5, lat: 32.2, pressure: 998, label: '低 (南岸低気圧)', move: '東北東へ 40km/h', desc: '黒潮の豊富な水蒸気と顕熱を得て急速に発達中の温帯低気圧。北東側に広い降水域を形成します。' },
+          { id: 'H_CONT', type: 'H', lon: 123.0, lat: 40.5, pressure: 1028, label: '高 (大陸高気圧)', move: '東へ 20km/h', desc: '本州に冷たい下層寒気を送り込む高気圧。関東平野の雪・雨の境界（地上気温）を左右します。' }
+        ],
+        fronts: [
+          {
+            id: 'F_WARM_NAN', type: 'warm',
+            points: [[135.5, 32.2], [139.5, 33.2], [144.0, 33.5]],
+            name: '温暖前線',
+            desc: '低気圧の東側に伸びる温暖前線。前線の北側（関東〜東海）では暖気が冷気の上に這い上がり、広範囲に層状性の降水をもたらします。'
+          },
+          {
+            id: 'F_COLD_NAN', type: 'cold',
+            points: [[135.5, 32.2], [132.5, 29.5], [129.0, 26.5]],
+            name: '寒冷前線',
+            desc: '低気圧の南西側に伸びる寒冷前線。通過時には突風・雷を伴う激しい雨が降ります。'
+          }
+        ],
+        airMasses: [
+          { name: '変質シベリア気団', sub: '下層寒気ドーム', lon: 133, lat: 39, rx: 9, ry: 5, color: 'rgba(56, 189, 248, 0.20)', border: '#38bdf8' },
+          { name: '黒潮上の暖湿気', sub: '温暖・湿潤', lon: 138, lat: 28, rx: 8, ry: 4.5, color: 'rgba(239, 68, 68, 0.18)', border: '#ef4444' }
+        ],
+        stations: {
+          '47401': { weather: 'partly_cloudy', weatherText: '晴', windDir: 315, windKt: 10, temp: -3.5, press: 1020, tend: 'steady', analysis: '南岸低気圧の降水域からは遠く離れており、穏やかに晴れています。' },
+          '47412': { weather: 'partly_cloudy', weatherText: '晴', windDir: 45, windKt: 10, temp: -1.8, press: 1021, tend: 'steady', analysis: '高気圧の張り出し圏内で晴れています。' },
+          '47420': { weather: 'partly_cloudy', weatherText: '晴', windDir: 360, windKt: 10, temp: -2.9, press: 1020, tend: 'steady', analysis: '北寄りの弱風で晴天です。' },
+          '47582': { weather: 'cloudy', weatherText: '曇', windDir: 60, windKt: 10, temp: 1.5, press: 1018, tend: 'falling', analysis: '低気圧の北縁にあたる上層雲が広がっています。' },
+          '47590': { weather: 'snow', weatherText: '雪', windDir: 45, windKt: 15, temp: 0.2, press: 1016, tend: 'falling', analysis: '北東の冷たい気流が流入し、気温が0℃付近のため雪となっています。' },
+          '47600': { weather: 'cloudy', weatherText: '曇', windDir: 45, windKt: 15, temp: 2.8, press: 1014, tend: 'falling', analysis: '北東の風が吹いていますが、降水域の中心は太平洋側に偏っています。' },
+          '47662': { weather: 'snow', weatherText: '湿った雪', windDir: 30, windKt: 20, temp: 0.6, press: 1011, tend: 'falling', analysis: '温暖前線の北側で北東風が吹き込み、関東平野に冷気層が滞留（コールドエアーダミング）。気温0.6℃で湿った大雪となっています。' },
+          '47636': { weather: 'rain', weatherText: '冷たい雨', windDir: 45, windKt: 20, temp: 3.2, press: 1006, tend: 'falling', analysis: '低気圧に近く強い北東風とともに冷たい雨が本降りです。' },
+          '47772': { weather: 'rain_heavy', weatherText: '強い雨', windDir: 60, windKt: 25, temp: 4.5, press: 1002, tend: 'falling', analysis: '低気圧中心のすぐ北側に位置し、気圧が急降下しながら激しい雨が降っています。' },
+          '47746': { weather: 'rain', weatherText: '雨', windDir: 45, windKt: 20, temp: 3.1, press: 1008, tend: 'falling', analysis: '低気圧の北西側にあたり、北東風とともに雨が降っています。' },
+          '47891': { weather: 'rain_heavy', weatherText: '強い雨', windDir: 45, windKt: 25, temp: 4.8, press: 1001, tend: 'falling', analysis: '低気圧の北側で等圧線が混み合い、強い北東風と激しい雨を観測しています。' },
+          '47807': { weather: 'cloudy', weatherText: '曇', windDir: 350, windKt: 20, temp: 5.4, press: 1010, tend: 'rising', analysis: '低気圧が東へ抜け始め、風向が北寄りに変わって気圧が上昇に転じました。' },
+          '47827': { weather: 'partly_cloudy', weatherText: '晴', windDir: 330, windKt: 20, temp: 7.8, press: 1009, tend: 'rising', analysis: '寒冷前線が通過し、北西風とともに天気は回復に向かっています。' },
+          '47936': { weather: 'thunder', weatherText: '雷雨', windDir: 250, windKt: 25, temp: 18.4, press: 1012, tend: 'falling_then_rising', analysis: '寒冷前線の通過に伴い、風向が南西から北西へ急変し激しい雷雨となっています。' },
+          '47971': { weather: 'partly_cloudy', weatherText: '晴', windDir: 180, windKt: 15, temp: 20.5, press: 1016, tend: 'falling', analysis: '低気圧の暖域（温暖前線と寒冷前線の間）に入り、暖かい南風が吹いています。' },
+          '47108': { weather: 'clear', weatherText: '快晴', windDir: 330, windKt: 10, temp: -2.4, press: 1026, tend: 'steady', analysis: '大陸高気圧の中心に近く、快晴です。' },
+          '58362': { weather: 'clear', weatherText: '快晴', windDir: 350, windKt: 15, temp: 6.2, press: 1024, tend: 'rising', analysis: '高気圧の東縁にあたり、乾燥した北風で快晴です。' }
+        }
+      },
+
+      typhoon: {
+        id: 'typhoon',
+        code: 'ASAS-04 (TYPHOON)',
+        name: '台風接近（夏の猛烈な熱帯低気圧）',
+        shortTitle: '夏〜秋：猛烈な台風接近',
+        seasonTag: '夏季〜初秋',
+        subtitle: '中心気圧 935hPa の猛烈な台風と太平洋高気圧の張り出し',
+        overview: '日本の南海上に中心気圧935hPaの非常に強い〜猛烈な台風が北上しています。温帯低気圧と異なり前線を伴わず、中心付近の等圧線が同心円状に極めて密に集中しています。太平洋高気圧の縁辺に沿って北上し、進行方向の右側（危険半円）では特に猛烈な暴風・高波となります。',
+        seaOfJapanWeather: 'フェーン現象により晴れて猛暑（35℃超）',
+        pacificWeather: '暴風雨・高潮・記録的大雨の警戒',
+        centers: [
+          { id: 'TY1', type: 'TY', lon: 132.5, lat: 28.5, pressure: 935, label: '台 (猛烈な台風)', move: '北北東へ 25km/h', desc: '中心気圧935hPa、最大風速50m/s（約100kt）。前線を伴わない暖気核構造を持ち、同心円状の密な等圧線と暴風域を形成しています。' },
+          { id: 'H_TY_PAC', type: 'H', lon: 147.0, lat: 35.0, pressure: 1022, label: '高 (太平洋高気圧)', move: 'ほとんど停滞', desc: '日本の東海上に張り出す太平洋高気圧。この高気圧の西縁を回る南東〜南風に流されて台風が北上します。' }
+        ],
+        fronts: [],
+        airMasses: [
+          { name: '熱帯海洋気団 (台風域)', sub: '超高温・極多湿・暴風', lon: 132.5, lat: 28.5, rx: 6.5, ry: 6.5, color: 'rgba(239, 68, 68, 0.25)', border: '#ef4444' },
+          { name: '小笠原気団 (mT)', sub: '高温・晴天', lon: 146, lat: 35, rx: 9, ry: 6, color: 'rgba(245, 158, 11, 0.16)', border: '#f59e0b' }
+        ],
+        stations: {
+          '47401': { weather: 'clear', weatherText: '快晴', windDir: 135, windKt: 10, temp: 24.5, press: 1018, tend: 'steady', analysis: '太平洋高気圧の北縁にあたり、夏の穏やかな晴天です。' },
+          '47412': { weather: 'clear', weatherText: '快晴', windDir: 135, windKt: 10, temp: 28.2, press: 1019, tend: 'steady', analysis: '高気圧圏内で真夏日の快晴となっています。' },
+          '47420': { weather: 'partly_cloudy', weatherText: '晴', windDir: 110, windKt: 10, temp: 21.8, press: 1020, tend: 'steady', analysis: '高気圧に覆われ晴れています。' },
+          '47582': { weather: 'clear', weatherText: '快晴', windDir: 110, windKt: 15, temp: 33.4, press: 1017, tend: 'steady', analysis: '奥羽山脈を越える南東風によるフェーン現象で、日本海側で気温が急上昇しています。' },
+          '47590': { weather: 'partly_cloudy', weatherText: '晴', windDir: 110, windKt: 15, temp: 29.8, press: 1019, tend: 'steady', analysis: '太平洋高気圧の圏内で晴れていますが、湿った東風が吹き始めています。' },
+          '47600': { weather: 'clear', weatherText: '快晴', windDir: 135, windKt: 15, temp: 35.6, press: 1014, tend: 'falling', analysis: '中部山岳を越える強い南東風による顕著なフェーン現象で猛暑日となっています。' },
+          '47662': { weather: 'partly_cloudy', weatherText: '晴', windDir: 110, windKt: 20, temp: 31.2, press: 1015, tend: 'falling', analysis: '台風と高気圧の間で気圧傾度が大きくなり、湿った東〜南東の風が強まっています。' },
+          '47636': { weather: 'rain', weatherText: '雨', windDir: 90, windKt: 25, temp: 27.5, press: 1011, tend: 'falling', analysis: '台風の外側降雨帯（アウターバンド）がかかり、東寄りの強風と断続的な雨です。' },
+          '47772': { weather: 'rain_heavy', weatherText: '強い雨', windDir: 80, windKt: 30, temp: 26.8, press: 1006, tend: 'falling', analysis: '台風に向かって吹き込む強い東風により、紀伊山地南東斜面を中心に激しい雨となっています。' },
+          '47746': { weather: 'partly_cloudy', weatherText: '晴', windDir: 90, windKt: 20, temp: 34.2, press: 1009, tend: 'falling', analysis: '中国山地を越える東〜南東風によるフェーン現象で高温となっています。' },
+          '47891': { weather: 'rain_heavy', weatherText: '暴風雨', windDir: 70, windKt: 35, temp: 25.9, press: 1002, tend: 'falling', analysis: '台風の強風域に入り、東寄りの暴風と激しい雨に見舞われています。' },
+          '47807': { weather: 'rain_heavy', weatherText: '暴風雨', windDir: 45, windKt: 40, temp: 25.2, press: 996, tend: 'falling', analysis: '台風中心の北西側に位置し、猛烈な北東風と激しい雨が降っています。' },
+          '47827': { weather: 'storm', weatherText: '猛烈な暴風雨', windDir: 60, windKt: 65, temp: 24.8, press: 968, tend: 'falling', analysis: '台風の暴風域（風速25m/s以上）に完全に巻き込まれ、気圧が急降下し猛烈な暴風雨となっています。' },
+          '47936': { weather: 'storm', weatherText: '暴風雨', windDir: 315, windKt: 50, temp: 26.1, press: 978, tend: 'rising', analysis: '台風中心の西側（可航半円側）にあたり、北西の暴風が吹き荒れています。' },
+          '47971': { weather: 'partly_cloudy', weatherText: '晴', windDir: 160, windKt: 20, temp: 30.5, press: 1013, tend: 'steady', analysis: '台風の東側（危険半円側）の縁にあたり、うねりを伴う南東風が吹いています。' },
+          '47108': { weather: 'partly_cloudy', weatherText: '晴', windDir: 45, windKt: 15, temp: 29.4, press: 1013, tend: 'steady', analysis: '高気圧の西縁にあたり、北東の風が吹いています。' },
+          '58362': { weather: 'partly_cloudy', weatherText: '晴', windDir: 350, windKt: 20, temp: 28.9, press: 1008, tend: 'steady', analysis: '台風の外縁の北風に覆われています。' }
+        }
+      },
+
+      migratory: {
+        id: 'migratory',
+        code: 'ASAS-05 (HIGH-PRESSURE)',
+        name: '移動性高気圧（春・秋の晴天パターン）',
+        shortTitle: '春・秋：移動性高気圧',
+        seasonTag: '春季・秋季',
+        subtitle: '本州付近をすっぽり覆う移動性高気圧 (1026hPa)',
+        overview: '大陸から切り離された移動性高気圧（1026hPa）が本州付近を広く覆っています。日本付近では等圧線の間隔が非常に広く、風は穏やかで全国的に澄んだ青空が広がります。昼間は日射で暖かく、夜間は放射冷却により朝晩冷え込む一日の寒暖差が大きい気圧配置です。',
+        seaOfJapanWeather: '穏やかな晴天・放射冷却で朝は冷え込み',
+        pacificWeather: '雲の少ない快晴・微風',
+        centers: [
+          { id: 'H_MIG', type: 'H', lon: 136.5, lat: 36.0, pressure: 1026, label: '高 (移動性高気圧)', move: '東へ 30km/h', desc: '本州中央部に中心を持つ移動性高気圧。下降気流が卓越し、広範囲に安定した晴天をもたらします。' },
+          { id: 'L_FAR_E', type: 'L', lon: 153.0, lat: 45.0, pressure: 1002, label: '低 (東海上の低気圧)', move: '東北東へ 35km/h', desc: '日本を通過して東海上へ遠ざかった低気圧。' },
+          { id: 'L_FAR_W', type: 'L', lon: 117.0, lat: 38.0, pressure: 1008, label: '低 (次の気圧の谷)', move: '東へ 30km/h', desc: '中国大陸で発生した次の低気圧。1〜2日後には西から天気が下り坂へ向かいます。' }
+        ],
+        fronts: [
+          {
+            id: 'F_COLD_FAR', type: 'cold',
+            points: [[153.0, 45.0], [151.0, 39.0], [148.5, 33.0]],
+            name: '寒冷前線',
+            desc: '東海上に抜けた低気圧に伴う寒冷前線。日本の天気への影響はなくなっています。'
+          }
+        ],
+        airMasses: [
+          { name: '揚子江気団 (cT/変質)', sub: '温暖・乾燥・晴天', lon: 136.5, lat: 36.0, rx: 11, ry: 7, color: 'rgba(16, 185, 129, 0.18)', border: '#10b981' }
+        ],
+        stations: {
+          '47401': { weather: 'partly_cloudy', weatherText: '晴', windDir: 250, windKt: 10, temp: 12.4, press: 1016, tend: 'rising', analysis: '高気圧の北縁にあたり、穏やかな西寄りの風で晴れています。' },
+          '47412': { weather: 'clear', weatherText: '快晴', windDir: 240, windKt: 5, temp: 15.2, press: 1019, tend: 'rising', analysis: '高気圧圏内で風も弱く、爽やかな晴天です。' },
+          '47420': { weather: 'clear', weatherText: '快晴', windDir: 270, windKt: 10, temp: 13.8, press: 1017, tend: 'rising', analysis: '低気圧が東へ抜け、急速に天気が回復して快晴となりました。' },
+          '47582': { weather: 'clear', weatherText: '快晴', windDir: 220, windKt: 5, temp: 17.6, press: 1023, tend: 'steady', analysis: '移動性高気圧に覆われ、風穏やかな快晴です。' },
+          '47590': { weather: 'clear', weatherText: '快晴', windDir: 270, windKt: 5, temp: 18.4, press: 1023, tend: 'steady', analysis: '等圧線間隔が広く微風、雲一つない快晴となっています。' },
+          '47600': { weather: 'clear', weatherText: '快晴', windDir: 45, windKt: 5, temp: 18.9, press: 1026, tend: 'steady', analysis: '高気圧の中心に極めて近く、ほぼ無風の快晴です。' },
+          '47662': { weather: 'clear', weatherText: '快晴', windDir: 90, windKt: 5, temp: 20.4, press: 1025, tend: 'steady', analysis: '移動性高気圧の中心付近にあたり、昼間はぽかぽか陽気の快晴です。' },
+          '47636': { weather: 'clear', weatherText: '快晴', windDir: 110, windKt: 5, temp: 21.2, press: 1026, tend: 'steady', analysis: '高気圧の中心直下に位置し、下降気流により雲の発生が抑えられています。' },
+          '47772': { weather: 'clear', weatherText: '快晴', windDir: 70, windKt: 5, temp: 21.5, press: 1025, tend: 'steady', analysis: '穏やかな東寄りの風（海陸風循環）で、澄み切った青空です。' },
+          '47746': { weather: 'clear', weatherText: '快晴', windDir: 90, windKt: 5, temp: 19.8, press: 1025, tend: 'steady', analysis: '高気圧圏内で朝は放射冷却により冷え込みましたが、日中は快晴です。' },
+          '47891': { weather: 'clear', weatherText: '快晴', windDir: 60, windKt: 5, temp: 21.0, press: 1025, tend: 'steady', analysis: '瀬戸内海全域で穏やかな晴天が続いています。' },
+          '47807': { weather: 'partly_cloudy', weatherText: '晴', windDir: 120, windKt: 10, temp: 21.8, press: 1022, tend: 'falling', analysis: '高気圧の中心が東へ移り始め、風向が南東に変わってきました。' },
+          '47827': { weather: 'partly_cloudy', weatherText: '晴', windDir: 110, windKt: 10, temp: 22.6, press: 1022, tend: 'falling', analysis: '高気圧の南西縁にあたり、穏やかに晴れています。' },
+          '47936': { weather: 'partly_cloudy', weatherText: '晴', windDir: 90, windKt: 15, temp: 25.4, press: 1019, tend: 'steady', analysis: '高気圧の南縁を回る東寄りの貿易風が吹き、晴れています。' },
+          '47971': { weather: 'partly_cloudy', weatherText: '晴', windDir: 70, windKt: 10, temp: 24.8, press: 1020, tend: 'steady', analysis: '安定した高気圧圏内で晴れています。' },
+          '47108': { weather: 'cloudy', weatherText: '曇', windDir: 180, windKt: 15, temp: 18.2, press: 1015, tend: 'falling', analysis: '次の気圧の谷（大陸の低気圧）が近づき、南風とともに上層から雲が厚くなっています。' },
+          '58362': { weather: 'rain', weatherText: '雨', windDir: 160, windKt: 15, temp: 19.5, press: 1012, tend: 'falling', analysis: '次の低気圧の前面に入り、雨が降り出しました。' }
+        }
+      },
+
+      futatsudama: {
+        id: 'futatsudama',
+        code: 'ASAS-06 (TWIN-CYCLONES)',
+        name: '二つ玉低気圧（春の嵐・急速発達パターン）',
+        shortTitle: '春：二つ玉低気圧',
+        seasonTag: '春季（春一番・メイストーム）',
+        subtitle: '日本海低気圧 (994hPa) と太平洋岸低気圧 (998hPa) の並行東進',
+        overview: '日本海と本州南岸の2つの低気圧が日本列島を挟むように並行して東進する「二つ玉低気圧」です。日本海低気圧に向かって太平洋側から暖かく強い南風（春一番など）が吹き込み、山岳では雪崩・融雪洪水、沿岸部では暴風や激しい雷雨が発生しやすく、通過後は急激に冬型へ移行します。',
+        seaOfJapanWeather: '南風による昇温後、寒冷前線通過で急変・荒天',
+        pacificWeather: '強い南風・雷を伴う激しい雨（春の嵐）',
+        centers: [
+          { id: 'L_JS', type: 'L', lon: 135.5, lat: 40.0, pressure: 994, label: '低 (日本海低気圧)', move: '東北東へ 45km/h', desc: '日本海を急速に発達しながら進む低気圧。本州に強い南風（春一番）を引き込みます。' },
+          { id: 'L_PC', type: 'L', lon: 137.5, lat: 33.0, pressure: 998, label: '低 (太平洋岸低気圧)', move: '東北東へ 45km/h', desc: '本州南岸を進むもう一つの低気圧。2つの低気圧は三陸沖で合流して猛烈に発達する傾向があります。' },
+          { id: 'H_EAST', type: 'H', lon: 149.0, lat: 37.0, pressure: 1024, label: '高 (東海上の高気圧)', move: '東へ 25km/h', desc: '日本の東海上に退く高気圧。日本海低気圧との間で気圧傾度が大きくなり強風をもたらします。' }
+        ],
+        fronts: [
+          {
+            id: 'F_WARM_JS', type: 'warm',
+            points: [[135.5, 40.0], [139.5, 40.5], [143.5, 40.0]],
+            name: '温暖前線（日本海側）',
+            desc: '北日本へ北上する温暖前線。東北地方では前線通過後に気温が急上昇します。'
+          },
+          {
+            id: 'F_COLD_JS', type: 'cold',
+            points: [[135.5, 40.0], [133.5, 37.0], [132.0, 34.5]],
+            name: '寒冷前線（日本海側）',
+            desc: '日本海低気圧から伸びる寒冷前線。山陰〜北陸を通過中で、突風・落雷を伴います。'
+          },
+          {
+            id: 'F_WARM_PC', type: 'warm',
+            points: [[137.5, 33.0], [141.5, 33.8], [145.5, 33.5]],
+            name: '温暖前線（太平洋側）',
+            desc: '関東の南海上に伸びる温暖前線。関東〜東海に暖湿気を送り込みます。'
+          },
+          {
+            id: 'F_COLD_PC', type: 'cold',
+            points: [[137.5, 33.0], [134.5, 29.5], [131.0, 26.0]],
+            name: '寒冷前線（太平洋側）',
+            desc: '南岸低気圧から伸びる寒冷前線。太平洋側の海上を東進中です。'
+          }
+        ],
+        airMasses: [
+          { name: '南からの暖湿気流', sub: '昇温・暴風・不安定', lon: 138, lat: 36, rx: 7, ry: 5, color: 'rgba(245, 158, 11, 0.22)', border: '#f59e0b' },
+          { name: '大陸の寒気団', sub: '後面から急流入', lon: 125, lat: 40, rx: 8, ry: 6, color: 'rgba(56, 189, 248, 0.20)', border: '#38bdf8' }
+        ],
+        stations: {
+          '47401': { weather: 'snow', weatherText: '雪', windDir: 110, windKt: 20, temp: -1.2, press: 1014, tend: 'falling', analysis: '温暖前線の北側にあり、冷たい東寄りの風で雪となっています。' },
+          '47412': { weather: 'rain', weatherText: '雨', windDir: 135, windKt: 25, temp: 4.5, press: 1010, tend: 'falling', analysis: '日本海低気圧の接近に伴い、強い南東風とともに雨が降っています。' },
+          '47420': { weather: 'cloudy', weatherText: '曇', windDir: 110, windKt: 20, temp: 2.8, press: 1016, tend: 'falling', analysis: '東寄りの風が強まり、厚い雲が広がっています。' },
+          '47582': { weather: 'rain', weatherText: '雨', windDir: 160, windKt: 30, temp: 12.8, press: 1002, tend: 'falling', analysis: '温暖前線が通過して南風に変わり、気温が上昇しながら強い雨となっています。' },
+          '47590': { weather: 'rain', weatherText: '雨', windDir: 150, windKt: 25, temp: 11.4, press: 1006, tend: 'falling', analysis: '2つの温暖前線の影響を受け、南東の強風と雨が強まっています。' },
+          '47600': { weather: 'thunder', weatherText: '激しい雷雨', windDir: 200, windKt: 35, temp: 15.6, press: 997, tend: 'falling', analysis: '日本海低気圧と寒冷前線が直撃し、南西の暴風と激しい雷雨となっています。' },
+          '47662': { weather: 'rain_heavy', weatherText: '強い雨・強風', windDir: 180, windKt: 30, temp: 17.8, press: 1004, tend: 'falling', analysis: '2つの低気圧の間の暖域に入り、強い南風（春一番クラス）と激しい雨が降っています。' },
+          '47636': { weather: 'thunder', weatherText: '雷雨', windDir: 190, windKt: 30, temp: 16.5, press: 1000, tend: 'falling', analysis: '太平洋岸低気圧がすぐ南を通過中で、大気が非常に不安定となり雷雨です。' },
+          '47772': { weather: 'rain_heavy', weatherText: '強い雨', windDir: 220, windKt: 25, temp: 15.2, press: 1001, tend: 'falling_then_rising', analysis: '2つの低気圧の谷間にあり、激しい雨と強風が吹き荒れています。' },
+          '47746': { weather: 'thunder', weatherText: '雷雨・突風', windDir: 290, windKt: 30, temp: 8.4, press: 1003, tend: 'rising', analysis: '日本海側の寒冷前線が通過した直後で、風向が南西から北西へ急変し気温が急降下しました。' },
+          '47891': { weather: 'rain', weatherText: '雨', windDir: 250, windKt: 25, temp: 13.8, press: 1003, tend: 'rising', analysis: '低気圧の西側へ移り始め、西寄りの強風が吹いています。' },
+          '47807': { weather: 'partly_cloudy', weatherText: '晴', windDir: 315, windKt: 25, temp: 9.2, press: 1011, tend: 'rising', analysis: '2つの低気圧と寒冷前線が東へ抜け、北西風とともに急速に天気が回復しました。' },
+          '47827': { weather: 'partly_cloudy', weatherText: '晴', windDir: 315, windKt: 20, temp: 11.5, press: 1012, tend: 'rising', analysis: '寒冷前線通過後の寒気移流が始まり、北西風が吹いています。' },
+          '47936': { weather: 'rain', weatherText: '雨', windDir: 330, windKt: 20, temp: 17.2, press: 1014, tend: 'rising', analysis: '南に伸びる寒冷前線が通過し、北寄りの風に変わりました。' },
+          '47971': { weather: 'partly_cloudy', weatherText: '晴', windDir: 180, windKt: 20, temp: 22.8, press: 1016, tend: 'falling', analysis: '暖かく湿った南風が吹いています。' },
+          '47108': { weather: 'clear', weatherText: '快晴', windDir: 315, windKt: 20, temp: 3.2, press: 1018, tend: 'rising', analysis: '低気圧後面の大陸からの寒気団に覆われ、冷たい北西風で快晴です。' },
+          '58362': { weather: 'clear', weatherText: '快晴', windDir: 330, windKt: 15, temp: 9.8, press: 1020, tend: 'rising', analysis: '高気圧が張り出し、穏やかに晴れています。' }
+        }
+      }
+    };
+
+    // --------------------------------------------------------------------------
+    // 3. 天気図記号辞典・前線解説データ・実践演習クイズ10問
+    // --------------------------------------------------------------------------
+    const FRONT_DOCS = {
+      cold: {
+        title: '寒冷前線（冷たい気団が暖かい気団の下へ潜り込む）',
+        color: '#3b82f6',
+        slope: '急勾配（約 1/50 ～ 1/100）',
+        clouds: '積乱雲（Cb）・雄大積雲（Cu con）が前線付近に狭く発達',
+        weather: '短時間の激しい雨・雷・ひょう・突風（ガスト）。通過後は気温が急降下し、風向が南西から北西へ時計回りに急変して天気は急速に回復します。'
+      },
+      warm: {
+        title: '温暖前線（暖かい気団が冷たい気団の上へ這い上がる）',
+        color: '#ef4444',
+        slope: '緩勾配（約 1/150 ～ 1/300）',
+        clouds: '巻雲→巻層雲→高層雲→乱層雲（Ns）と前線の数百km手前から層状雲が広がる',
+        weather: '広範囲で長時間続く穏やかな雨（地雨）。通過後は気温が上昇し、風向が南東から南西へ変わり、霧や低い雲が残りやすい特徴があります。'
+      },
+      stationary: {
+        title: '停滞前線（北の冷気団と南の暖気団の勢力が均衡）',
+        color: '#a855f7',
+        slope: '前線面がほぼ同じ位置に停滞',
+        clouds: '乱層雲の中に積乱雲が混在し、前線帯に沿って帯状に雲が連なる',
+        weather: '梅雨前線や秋雨前線が代表例。同じ地域に何日も曇りや雨が続き、南から暖湿気流が流入すると線状降水帯による集中豪雨を引き起こします。'
+      },
+      occluded: {
+        title: '閉塞前線（寒冷前線が温暖前線に追いつき暖気が押し上げられる）',
+        color: '#9333ea',
+        slope: '冷気同士が衝突し、暖気は上空へ完全に持ち上げられる（閉塞点）',
+        clouds: '乱層雲と積乱雲が複合し、広い範囲で雲が厚く発達',
+        weather: '温帯低気圧の発達最盛期〜衰退期に出現。寒冷前線と温暖前線の両方の性質を併せ持ち、広範囲で悪天が長引きます。'
+      }
+    };
+
+    const WEATHER_SYMBOLS_INFO = [
+      { code: 'clear', label: '快晴 (00)', desc: '全雲量が1割以下（0〜1/8）。視程良好で日射・放射冷却が最も強く働きます。' },
+      { code: 'partly_cloudy', label: '晴 (01)', desc: '全雲量が2〜8割（2/8〜7/8）。晴れ間が優勢な状態です。' },
+      { code: 'cloudy', label: '曇 (03)', desc: '全雲量が9割以上（8/8）。空全体が雲に覆われていますが降水はありません。' },
+      { code: 'fog', label: '霧 (45)', desc: '微小な水滴が浮遊し、水平視程が1km未満になった状態。オホーツク海気団や放射霧で発生。' },
+      { code: 'drizzle', label: '霧雨 (51)', desc: '直径0.5mm未満の極めて細かい水滴が降る状態。層雲（St）や「やませ」時に多い。' },
+      { code: 'rain', label: '雨 (61)', desc: '連続性または断続性の雨。乱層雲などから降る一般的な降水です。' },
+      { code: 'rain_heavy', label: '強い雨 (65)', desc: '1時間あたり10〜20mm以上の強い降水。前線帯や低気圧中心付近で観測されます。' },
+      { code: 'snow', label: '雪 (71)', desc: '氷の結晶が降る現象。地上気温が概ね2℃以下、上空850hPaで-6℃以下が目安です。' },
+      { code: 'snow_heavy', label: '大雪 (75)', desc: '視程が著しく悪化する強い降雪。冬型の日本海側や発達した南岸低気圧で発生。' },
+      { code: 'thunder', label: '雷雨 (95)', desc: '積乱雲（Cb）の発達により雷電を伴う激しい雨や突風が観測されている状態。' },
+      { code: 'storm', label: '暴風雨 (97)', desc: '台風や猛烈な低気圧に伴い、激しい雷雨・暴風が吹き荒れる極めて危険な気象状態。' }
+    ];
+
+    const WIND_BARB_LEVELS = [
+      { kt: 0, ms: '0 m/s', label: '静穏 (Calm)', desc: '二重丸（◎）で表現' },
+      { kt: 5, ms: '約 2.6 m/s', label: '風力2 (軽風)', desc: '短矢羽根 1本' },
+      { kt: 10, ms: '約 5.1 m/s', label: '風力3 (軟風)', desc: '長矢羽根 1本' },
+      { kt: 15, ms: '約 7.7 m/s', label: '風力4 (和風)', desc: '長1本 ＋ 短1本' },
+      { kt: 20, ms: '約 10.3 m/s', label: '風力5 (疾風)', desc: '長矢羽根 2本' },
+      { kt: 25, ms: '約 12.9 m/s', label: '風力6 (雄風)', desc: '長2本 ＋ 短1本' },
+      { kt: 35, ms: '約 18.0 m/s', label: '風力8 (疾強風)', desc: '長3本 ＋ 短1本' },
+      { kt: 50, ms: '約 25.7 m/s', label: '風力10 (暴風)', desc: '黒三角ペナント 1枚' },
+      { kt: 65, ms: '約 33.4 m/s', label: '風力12 (颶風)', desc: 'ペナント1 ＋ 長1 ＋ 短1' }
+    ];
+
+    // 実践演習クイズ全10問（4択問題 ＋ 図上クリック問題）
+    const QUIZ_BANK = [
+      {
+        id: 1,
+        category: '気圧配置の判別',
+        type: 'choice',
+        preset: 'winter',
+        question: '現在表示されている天気図のように、大陸に強い高気圧（1044hPa）、日本の東海上に発達した低気圧（976hPa）があり、等圧線が縦縞状に並ぶ気圧配置の名称と特徴として正しいものはどれですか？',
+        options: [
+          '西高東低（冬型）：日本海側は大雪、太平洋側は乾燥した晴天（からっ風）となる',
+          '南高北低（夏型）：小笠原気団に覆われ、全国的に蒸し暑い晴天となる',
+          '南岸低気圧：関東平野では暖かい南風が吹き、フェーン現象で猛暑となる',
+          '二つ玉低気圧：オホーツク海高気圧から冷たい北東風「やませ」が吹く'
+        ],
+        answerIndex: 0,
+        explanation: '西側にシベリア高気圧、東側に発達した低気圧が位置する典型的な「西高東低（冬型）」です。北西の季節風が日本海で水蒸気を補給して日本海側に大雪を降らせ、山脈を越えた乾燥風が太平洋側に晴天をもたらします。'
+      },
+      {
+        id: 2,
+        category: '国際式天気記号 (SYNOP)',
+        type: 'choice',
+        preset: 'winter',
+        synopDemo: { weather: 'snow_heavy', windDir: 315, windKt: 30, temp: -1, press: 1012, tend: 'steady' },
+        question: '右図（輪島の観測プロット）の国際式天気記号から読み取れる「風向・風力」と「天気」の組み合わせとして正しいものはどれですか？',
+        options: [
+          '北西の風・30ノット（長矢羽根3本）・大雪（六角雪印3つ縦並び）',
+          '南東の風・30ノット・強い雨',
+          '北西の風・15ノット・霧',
+          '北東の風・50ノット・雷雨'
+        ],
+        answerIndex: 0,
+        explanation: '矢羽根は「風が吹いてくる方向」に伸びます。左上（北西方向）に長矢羽根（10kt）が3本ついているため「北西の風・30ノット（約15m/s）」、左側の記号（＊が3つ縦に並ぶ記号）は「大雪」を表します。'
+      },
+      {
+        id: 3,
+        category: '前線構造・立体断面',
+        type: 'choice',
+        preset: 'nangan',
+        question: '温暖前線が接近・通過する際の気象変化として、最も適切な記述はどれですか？',
+        options: [
+          '前線の数百km手前から巻雲→高層雲→乱層雲と雲が厚くなり、広い範囲で穏やかな雨が長く続く',
+          '前線面が急勾配なため積乱雲が狭く発達し、短時間の激しい雷雨の後に気温が急降下する',
+          '前線通過後、風向が南西から北西へ急変し、空気は乾燥して快晴になる',
+          '前線を伴わないため、等圧線は必ず同心円状の密な円形になる'
+        ],
+        answerIndex: 0,
+        explanation: '温暖前線は暖気が寒気の上に緩やかな勾配（1/150〜1/300）で這い上がるため、前線のかなり手前から上層雲〜乱層雲へと段階的に雲が厚くなり、広範囲に長時間続く地雨をもたらします。'
+      },
+      {
+        id: 4,
+        category: '図上解析・クリック演習',
+        type: 'map_click',
+        preset: 'baiu',
+        targetType: 'station',
+        targetId: '47590',
+        promptShort: '冷湿な北東気流「やませ」の影響で霧雨・低温（14.8℃）となっている「仙台」をクリック！',
+        question: '【図上クリック問題】梅雨前線型の天気図において、オホーツク海高気圧から吹き出す冷たく湿った北東気流「やませ」の影響を受け、気温14.8℃・霧雨となっている東北太平洋側の観測点「仙台」を地図上でクリックしてください。',
+        explanation: '正解は「仙台（47590）」です。オホーツク海高気圧の南西縁から吹き出す北東の冷湿気流（やませ）が東北太平洋側に吹き込むと、初夏でも気温が上がらず霧や霧雨が続きます。'
+      },
+      {
+        id: 5,
+        category: '梅雨前線・集中豪雨メカニズム',
+        type: 'choice',
+        preset: 'baiu',
+        question: '梅雨前線（停滞前線）の南側で線状降水帯や集中豪雨が発生しやすくなる最大の要因は何ですか？',
+        options: [
+          '太平洋高気圧の縁辺を回る南西風（下層ジェット）により、極めて暖かく湿った空気が前線へ大量に流入するため',
+          'シベリア高気圧から乾燥した冷たい北西風が吹き込み、水蒸気が急速に蒸発するため',
+          '前線面の傾きが垂直に近く、下降気流が常に卓越するため',
+          '海面水温が5℃以下まで急低下し、対流活動が抑制されるため'
+        ],
+        answerIndex: 0,
+        explanation: '太平洋高気圧（小笠原気団）の西縁を回る南西気流が多量の水蒸気（高い相当温位）を停滞前線に向かって送り込むことで、次々と積乱雲が組織化（バックビルディング現象）し線状降水帯が発生します。'
+      },
+      {
+        id: 6,
+        category: '南岸低気圧・関東の雪',
+        type: 'choice',
+        preset: 'nangan',
+        question: '本州南岸を温帯低気圧が通過する際、関東平野の平地で雨ではなく「大雪」になりやすい条件はどれですか？',
+        options: [
+          '低気圧が本州南岸（八丈島付近）を通り、関東平野に冷たい北東風が吹き込んで下層寒気が滞留する時',
+          '低気圧が日本海を北上し、関東に強い南西風（春一番）が吹き込む時',
+          '太平洋高気圧が本州付近を覆い、等圧線の間隔が非常に広くなった時',
+          '低気圧が関東の北側を通過し、温暖前線が北関東まで北上した時'
+        ],
+        answerIndex: 0,
+        explanation: '南岸低気圧が八丈島付近を通過すると、関東平野では山地に阻まれた冷たい北東風（コールドエアーダミング）が下層に残り、その上を暖湿気が滑昇して降雪し、さらに降水による融解熱の吸収で地上気温が0℃付近まで下がって大雪になります。'
+      },
+      {
+        id: 7,
+        category: '台風と温帯低気圧の違い',
+        type: 'choice',
+        preset: 'typhoon',
+        question: '天気図上における「台風（熱帯低気圧）」の表現と構造に関する説明として、正しいものはどれですか？',
+        options: [
+          '前線を伴わず、中心付近の等圧線が同心円状に極めて密に描かれ、暖気核構造を持つ',
+          '必ず中心から温暖前線と寒冷前線が伸びており、寒気と暖気の温度差をエネルギー源とする',
+          '北半球では時計回りに風が吹き込み、中心付近ほど風が弱く快晴が広がる',
+          '中心気圧が1020hPa以上の高気圧性循環を持つ'
+        ],
+        answerIndex: 0,
+        explanation: '台風は水蒸気の凝結熱をエネルギー源とする暖気核構造の熱帯低気圧であり、温度境界である「前線」を伴いません。地上天気図では同心円状の非常に密な等圧線で表現されます。'
+      },
+      {
+        id: 8,
+        category: '図上解析・クリック演習',
+        type: 'map_click',
+        preset: 'typhoon',
+        targetType: 'station',
+        targetId: '47600',
+        promptShort: '台風へ向かう南東風が中部山岳を越え「フェーン現象（35.6℃・快晴）」となっている「輪島」をクリック！',
+        question: '【図上クリック問題】台風接近時の天気図において、台風に向かって吹き込む強い南東風が中部山岳を越えて吹き降りることで顕著な「フェーン現象」が発生し、気温35.6℃の猛暑日となっている北陸の観測点「輪島」をクリックしてください。',
+        explanation: '正解は「輪島（47600）」です。湿った空気が山を昇る際は湿潤断熱減率（約0.5℃/100m）で冷え、水蒸気を雨として落とした後、山を下る際は乾燥断熱減率（約1.0℃/100m）で昇温するため、日本海側で著しい高温（フェーン現象）が起きます。'
+      },
+      {
+        id: 9,
+        category: '地衡風と地上風の物理',
+        type: 'choice',
+        preset: 'winter',
+        question: '北半球の地上天気図において、地上付近の風向と等圧線の関係として最も適切なものはどれですか？',
+        options: [
+          '地表の摩擦力が働くため、等圧線に対して約30°ほど低気圧側へ斜めに横切るように吹き込む',
+          '等圧線に完全に平行に吹き、高気圧を左手・低気圧を右手に見る向きに吹く',
+          '高気圧の中心に向かって反時計回りに吹き込み、上昇気流を作る',
+          '等圧線の間隔が広い場所ほど気圧傾度力が大きく、風速が強くなる'
+        ],
+        answerIndex: 0,
+        explanation: '上空（自由大気）では気圧傾度力とコリオリ力が釣り合い等圧線に平行（地衡風）に吹きますが、地上付近では地表摩擦により風速が弱まるためコリオリ力も減少し、等圧線を約30°横切って低気圧側へ吹き込みます。'
+      },
+      {
+        id: 10,
+        category: '閉塞前線と二つ玉低気圧',
+        type: 'choice',
+        preset: 'futatsudama',
+        question: '「二つ玉低気圧」や「閉塞前線」に関する総観気象学的な特徴として正しいものはどれですか？',
+        options: [
+          '二つ玉低気圧では日本海側と太平洋側の両方に低気圧が並び、暖域に入る地域では春一番などの強い南風が吹く',
+          '閉塞前線は温暖前線が寒冷前線に追いついて形成され、低気圧の発生初期に現れる',
+          '二つ玉低気圧が東へ抜けた後は、必ず太平洋高気圧に覆われて猛暑日になる',
+          '閉塞前線は地上天気図において青い半円と赤い三角を交互に並べて表現される'
+        ],
+        answerIndex: 0,
+        explanation: '二つ玉低気圧は本州を挟んで日本海と太平洋岸を並行東進するパターンで、強い南風と荒天をもたらし、通過後は急激な冬型（寒気流入）へ移行します。なお閉塞前線は「紫色の三角と半円を同じ側に並べる」記号で、低気圧の発達最盛期〜末期に現れます。'
+      }
+    ];
+
+    // --------------------------------------------------------------------------
+    // 4. アプリケーション状態管理
+    // --------------------------------------------------------------------------
+    const state = {
+      currentPresetId: 'winter',
+      layers: {
+        isobars: true,
+        fronts: true,
+        synop: true,
+        wind: true,
+        airMass: false
+      },
+      selectedEntity: {
+        type: 'station', // 'station' | 'center' | 'front'
+        id: '47662'
+      },
+      hoveredEntity: null,
+      windParticles: [],
+      animFrameId: null,
+      // クイズ状態
+      quiz: {
+        active: false,
+        questions: [],
+        currentIndex: 0,
+        score: 0,
+        answered: false,
+        mapClickListening: false
+      }
+    };
+
+    // --------------------------------------------------------------------------
+    // 5. 座標変換ヘルパー（経緯度 <-> Canvasピクセル座標）
+    // --------------------------------------------------------------------------
+    const canvas = document.getElementById('weatherCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function lonToX(lon, width) {
+      return ((lon - MAP_BOUNDS.minLon) / (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon)) * width;
+    }
+
+    function latToY(lat, height) {
+      // 緯度補正（35°N基準の擬似メルカトル風アスペクト感）
+      return ((MAP_BOUNDS.maxLat - lat) / (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat)) * height;
+    }
+
+    function xToLon(x, width) {
+      return MAP_BOUNDS.minLon + (x / width) * (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon);
+    }
+
+    function yToLat(y, height) {
+      return MAP_BOUNDS.maxLat - (y / height) * (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat);
+    }
+
+    // --------------------------------------------------------------------------
+    // 6. 気圧場（Pressure Field）連続関数 & 勾配計算エンジン
+    //    ※ プリセットの高低気圧中心＋背景気圧勾配から任意の(lon,lat)のhPaを算出
+    // --------------------------------------------------------------------------
+    function computePressureAt(lon, lat, preset) {
+      // 背景気圧場（緯度・経度による緩やかな基本傾度）
+      let p = 1014.0;
+      if (preset.id === 'winter') {
+        p = 1014.0 + (135.0 - lon) * 0.45 + (lat - 35.0) * 0.15;
+      } else if (preset.id === 'baiu') {
+        p = 1015.0 + Math.abs(lat - 32.5) * 0.35;
+      } else if (preset.id === 'nangan') {
+        p = 1015.0 + (lat - 34.0) * 0.25;
+      } else if (preset.id === 'typhoon') {
+        p = 1015.0;
+      } else if (preset.id === 'migratory') {
+        p = 1013.0;
+      } else if (preset.id === 'futatsudama') {
+        p = 1014.0;
+      }
+
+      // 各高低気圧中心からのガウス分布寄与を合成
+      for (const c of preset.centers) {
+        const dLon = (lon - c.lon) * Math.cos((lat * Math.PI) / 180);
+        const dLat = lat - c.lat;
+        const distSq = dLon * dLon + dLat * dLat;
+
+        if (c.type === 'TY') {
+          // 台風は中心付近に急峻な同心円状の気圧の谷（指数＋ガウス複合）
+          const r = Math.sqrt(distSq);
+          const delta = c.pressure - 1016;
+          p += delta * Math.exp(-r / 4.2);
+        } else if (c.type === 'L') {
+          const sigmaSq = preset.id === 'winter' ? 95 : 55;
+          const delta = c.pressure - p;
+          p += delta * Math.exp(-distSq / sigmaSq);
+        } else if (c.type === 'H') {
+          const sigmaSq = preset.id === 'winter' ? 140 : 85;
+          const delta = c.pressure - p;
+          p += delta * Math.exp(-distSq / sigmaSq);
+        }
+      }
+      return p;
+    }
+
+    // 気圧傾度ベクトルから地衡風＋地上摩擦吹き込み角（北半球：反時計回りに約28度偏向）を算出
+    function computeSurfaceWindVector(lon, lat, preset) {
+      const eps = 0.25;
+      const pE = computePressureAt(lon + eps, lat, preset);
+      const pW = computePressureAt(lon - eps, lat, preset);
+      const pN = computePressureAt(lon, lat + eps, preset);
+      const pS = computePressureAt(lon, lat - eps, preset);
+
+      // 気圧傾度ベクトル（高圧→低圧方向: -∇P）
+      const pgx = -(pE - pW) / (2 * eps);
+      const pgy = -(pN - pS) / (2 * eps);
+
+      // 北半球の地衡風は気圧傾度力の右90°（時計回り90°）へ吹き、
+      // 地上摩擦により低気圧側へ約28°戻す => 気圧傾度ベクトルから時計回りに約62°回転
+      const angleRad = Math.atan2(pgy, pgx) - (62 * Math.PI) / 180;
+      const mag = Math.hypot(pgx, pgy);
+      const speed = Math.min(4.2, Math.max(0.35, mag * 0.55));
+
+      return {
+        vx: Math.cos(angleRad) * speed,
+        vy: -Math.sin(angleRad) * speed, // Canvas Y軸は下向きのため反転
+        speed
+      };
+    }
+
+    // --------------------------------------------------------------------------
+    // 7. 等圧線抽出エンジン（マーチングスクエア法による4hPa間隔等値線描画）
+    // --------------------------------------------------------------------------
+    function drawIsobars(ctx, width, height, preset) {
+      const cols = 64;
+      const rows = 48;
+      const grid = [];
+
+      for (let j = 0; j <= rows; j++) {
+        const row = [];
+        const lat = MAP_BOUNDS.maxLat - (j / rows) * (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat);
+        for (let i = 0; i <= cols; i++) {
+          const lon = MAP_BOUNDS.minLon + (i / cols) * (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon);
+          row.push(computePressureAt(lon, lat, preset));
+        }
+        grid.push(row);
+      }
+
+      const cellW = width / cols;
+      const cellH = height / rows;
+
+      // 940hPa ～ 1048hPa まで 4hPa 刻みで等圧線を描画
+      for (let level = 940; level <= 1048; level += 4) {
+        const isMajor = level % 20 === 0; // 20hPaごと（1000, 1020, 1040...）は太線
+        ctx.beginPath();
+        ctx.strokeStyle = isMajor ? 'rgba(56, 189, 248, 0.72)' : 'rgba(56, 189, 248, 0.30)';
+        ctx.lineWidth = isMajor ? 1.8 : 0.9;
+
+        let labelPlaced = false;
+
+        for (let j = 0; j < rows; j++) {
+          for (let i = 0; i < cols; i++) {
+            const v0 = grid[j][i];
+            const v1 = grid[j][i + 1];
+            const v2 = grid[j + 1][i + 1];
+            const v3 = grid[j + 1][i];
+
+            let idx = 0;
+            if (v0 >= level) idx |= 1;
+            if (v1 >= level) idx |= 2;
+            if (v2 >= level) idx |= 4;
+            if (v3 >= level) idx |= 8;
+
+            if (idx === 0 || idx === 15) continue;
+
+            const interp = (a, b) => (Math.abs(b - a) < 1e-5 ? 0.5 : (level - a) / (b - a));
+            const top = { x: (i + interp(v0, v1)) * cellW, y: j * cellH };
+            const right = { x: (i + 1) * cellW, y: (j + interp(v1, v2)) * cellH };
+            const bottom = { x: (i + interp(v3, v2)) * cellW, y: (j + 1) * cellH };
+            const left = { x: i * cellW, y: (j + interp(v0, v3)) * cellH };
+
+            const segs = [];
+            switch (idx) {
+              case 1: case 14: segs.push([top, left]); break;
+              case 2: case 13: segs.push([top, right]); break;
+              case 3: case 12: segs.push([left, right]); break;
+              case 4: case 11: segs.push([right, bottom]); break;
+              case 5: segs.push([top, right], [left, bottom]); break;
+              case 6: case 9: segs.push([top, bottom]); break;
+              case 7: case 8: segs.push([left, bottom]); break;
+              case 10: segs.push([top, left], [right, bottom]); break;
+            }
+
+            for (const [pA, pB] of segs) {
+              ctx.moveTo(pA.x, pA.y);
+              ctx.lineTo(pB.x, pB.y);
+
+              // 20hPa太線または一部中間線に数値ラベルを配置
+              if (!labelPlaced && (isMajor || level % 8 === 0) && i > 6 && i < cols - 8 && j > 5 && j < rows - 6) {
+                if ((i + j) % 7 === 0) {
+                  labelPlaced = true;
+                  ctx.save();
+                  ctx.font = isMajor ? 'bold 10px "JetBrains Mono", monospace' : '9px "JetBrains Mono", monospace';
+                  const txt = String(level);
+                  const tw = ctx.measureText(txt).width;
+                  ctx.fillStyle = 'rgba(6, 11, 20, 0.85)';
+                  ctx.fillRect(pA.x - tw / 2 - 2, pA.y - 6, tw + 4, 12);
+                  ctx.fillStyle = isMajor ? '#7dd3fc' : 'rgba(125, 211, 252, 0.7)';
+                  ctx.textAlign = 'center';
+                  ctx.textBaseline = 'middle';
+                  ctx.fillText(txt, pA.x, pA.y);
+                  ctx.restore();
+                }
+              }
+            }
+          }
+        }
+        ctx.stroke();
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 8. 前線描画エンジン（ベジェ曲線に沿って寒冷・温暖・停滞・閉塞シンボル配置）
+    // --------------------------------------------------------------------------
+    function sampleSmoothCurve(pts, samplesPerSeg = 24) {
+      if (pts.length < 2) return pts;
+      const result = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+
+        for (let s = 0; s < samplesPerSeg; s++) {
+          const t = s / samplesPerSeg;
+          const t2 = t * t;
+          const t3 = t2 * t;
+          // Catmull-Rom スプライン補間
+          const x = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+          const y = 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+          result.push({ x, y });
+        }
+      }
+      result.push(pts[pts.length - 1]);
+      return result;
+    }
+
+    function drawFronts(ctx, width, height, preset) {
+      for (const front of preset.fronts) {
+        const isSelected = state.selectedEntity.type === 'front' && state.selectedEntity.id === front.id;
+        const pxPts = front.points.map(([lon, lat]) => ({ x: lonToX(lon, width), y: latToY(lat, height) }));
+        const smooth = sampleSmoothCurve(pxPts, 20);
+        if (smooth.length < 2) continue;
+
+        // 選択時のハイライトグロー
+        if (isSelected) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(smooth[0].x, smooth[0].y);
+          for (let i = 1; i < smooth.length; i++) ctx.lineTo(smooth[i].x, smooth[i].y);
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+          ctx.lineWidth = 9;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 前線主線描画
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(smooth[0].x, smooth[0].y);
+        for (let i = 1; i < smooth.length; i++) ctx.lineTo(smooth[i].x, smooth[i].y);
+
+        if (front.type === 'cold') ctx.strokeStyle = '#3b82f6';
+        else if (front.type === 'warm') ctx.strokeStyle = '#ef4444';
+        else if (front.type === 'occluded') ctx.strokeStyle = '#a855f7';
+        else ctx.strokeStyle = '#e879f9';
+
+        ctx.lineWidth = isSelected ? 3.2 : 2.4;
+        ctx.stroke();
+
+        // 曲線に沿った等間隔シンボル配置
+        const spacing = 22;
+        let accumDist = 10;
+        let symbolIdx = 0;
+
+        for (let i = 1; i < smooth.length; i++) {
+          const dx = smooth[i].x - smooth[i - 1].x;
+          const dy = smooth[i].y - smooth[i - 1].y;
+          const segLen = Math.hypot(dx, dy);
+          if (segLen < 0.001) continue;
+
+          accumDist += segLen;
+          if (accumDist >= spacing) {
+            accumDist = 0;
+            const angle = Math.atan2(dy, dx);
+            // 前線の進行方向（北半球の低気圧循環に合わせた法線向き）
+            // 寒冷前線は進行側（南東側＝進行方向の右側）、温暖前線は進行側（北東側＝進行方向の左側）
+            ctx.save();
+            ctx.translate(smooth[i].x, smooth[i].y);
+            ctx.rotate(angle);
+
+            if (front.type === 'cold') {
+              // 青い三角形（右法線方向へ突出）
+              ctx.fillStyle = '#3b82f6';
+              ctx.beginPath();
+              ctx.moveTo(-5, 0);
+              ctx.lineTo(5, 0);
+              ctx.lineTo(0, 9);
+              ctx.closePath();
+              ctx.fill();
+            } else if (front.type === 'warm') {
+              // 赤い半円（左法線方向へ突出）
+              ctx.fillStyle = '#ef4444';
+              ctx.beginPath();
+              ctx.arc(0, 0, 5.5, Math.PI, 0, false);
+              ctx.closePath();
+              ctx.fill();
+            } else if (front.type === 'stationary') {
+              // 停滞前線：青三角（南側）と赤半円（北側）を交互に反対向き配置
+              if (symbolIdx % 2 === 0) {
+                ctx.fillStyle = '#3b82f6';
+                ctx.beginPath();
+                ctx.moveTo(-5, 0);
+                ctx.lineTo(5, 0);
+                ctx.lineTo(0, 8.5);
+                ctx.closePath();
+                ctx.fill();
+              } else {
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath();
+                ctx.arc(0, 0, 5.2, Math.PI, 0, false);
+                ctx.closePath();
+                ctx.fill();
+              }
+            } else if (front.type === 'occluded') {
+              // 閉塞前線：紫の三角と半円を同じ進行側に交互配置
+              ctx.fillStyle = '#a855f7';
+              if (symbolIdx % 2 === 0) {
+                ctx.beginPath();
+                ctx.moveTo(-5, 0);
+                ctx.lineTo(5, 0);
+                ctx.lineTo(0, -9);
+                ctx.closePath();
+                ctx.fill();
+              } else {
+                ctx.beginPath();
+                ctx.arc(0, 0, 5.2, Math.PI, 0, false);
+                ctx.closePath();
+                ctx.fill();
+              }
+            }
+
+            ctx.restore();
+            symbolIdx++;
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 9. 国際式天気記号（SYNOPプロット：雲量円・風向矢羽根・天気記号・気温・気圧）
+    // --------------------------------------------------------------------------
+    function drawWeatherSymbolGlyph(ctx, x, y, weatherCode, scale = 1) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.lineWidth = 1.5;
+
+      switch (weatherCode) {
+        case 'clear':
+          // 快晴：白抜き円
+          ctx.strokeStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+          ctx.stroke();
+          break;
+        case 'partly_cloudy':
+          // 晴：縦線入り円
+          ctx.strokeStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+          ctx.moveTo(0, -4.5);
+          ctx.lineTo(0, 4.5);
+          ctx.stroke();
+          break;
+        case 'cloudy':
+          // 曇：二重丸または塗り円
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.beginPath();
+          ctx.arc(0, 0, 4.8, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, 2.3, 0, Math.PI * 2);
+          ctx.stroke();
+          break;
+        case 'fog':
+          // 霧：3本横線
+          ctx.strokeStyle = '#94a3b8';
+          ctx.beginPath();
+          ctx.moveTo(-5, -3); ctx.lineTo(5, -3);
+          ctx.moveTo(-5, 0); ctx.lineTo(5, 0);
+          ctx.moveTo(-5, 3); ctx.lineTo(5, 3);
+          ctx.stroke();
+          break;
+        case 'drizzle':
+          // 霧雨：コンマ記号
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(0, -1, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(1.5, -1); ctx.quadraticCurveTo(2, 3, -1, 4);
+          ctx.stroke();
+          break;
+        case 'rain':
+          // 雨：黒丸（●）
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        case 'rain_heavy':
+          // 強い雨：黒丸2つ縦並び
+          ctx.fillStyle = '#0ea5e9';
+          ctx.beginPath();
+          ctx.arc(0, -3.2, 2.8, 0, Math.PI * 2);
+          ctx.arc(0, 3.2, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        case 'snow':
+          // 雪：アスタリスク（＊）
+          ctx.strokeStyle = '#e0f2fe';
+          for (let a = 0; a < 3; a++) {
+            const rad = (a * Math.PI) / 3;
+            ctx.beginPath();
+            ctx.moveTo(-Math.cos(rad) * 4.5, -Math.sin(rad) * 4.5);
+            ctx.lineTo(Math.cos(rad) * 4.5, Math.sin(rad) * 4.5);
+            ctx.stroke();
+          }
+          break;
+        case 'snow_heavy':
+          // 大雪：縦に並ぶ雪結晶
+          ctx.strokeStyle = '#ffffff';
+          [-3.5, 3.5].forEach((oy) => {
+            for (let a = 0; a < 3; a++) {
+              const rad = (a * Math.PI) / 3;
+              ctx.beginPath();
+              ctx.moveTo(-Math.cos(rad) * 3.5, oy - Math.sin(rad) * 3.5);
+              ctx.lineTo(Math.cos(rad) * 3.5, oy + Math.sin(rad) * 3.5);
+              ctx.stroke();
+            }
+          });
+          break;
+        case 'thunder':
+        case 'storm':
+          // 雷雨・暴風雨：国際式雷記号（R字型ジグザグ矢印）
+          ctx.strokeStyle = '#f43f5e';
+          ctx.beginPath();
+          ctx.moveTo(-4, -5);
+          ctx.lineTo(2, -5);
+          ctx.lineTo(-2, 0);
+          ctx.lineTo(4, 0);
+          ctx.lineTo(-1, 5);
+          ctx.stroke();
+          break;
+      }
+      ctx.restore();
+    }
+
+    function drawWindBarb(ctx, x, y, windDirDeg, windKt, color = '#e2e8f0', scale = 1) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+
+      if (windKt <= 2) {
+        // 静穏：二重丸
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+
+      // windDirDeg: 0=北(上), 90=東(右), 180=南(下), 270=西(左)
+      const rad = ((windDirDeg - 90) * Math.PI) / 180;
+      ctx.rotate(rad);
+
+      const shaftLen = 24;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 1.5;
+
+      // 風向シャフト（観測円の外周 r=4.5 から外側へ）
+      ctx.beginPath();
+      ctx.moveTo(4.5, 0);
+      ctx.lineTo(shaftLen, 0);
+      ctx.stroke();
+
+      // ノット数に応じてペナント(50kt)・長矢羽根(10kt)・短矢羽根(5kt)を描画
+      let rem = Math.round(windKt / 5) * 5;
+      let pos = shaftLen;
+      // 北半球では羽根は風上に向かって左側（ローカル座標の負Y側）につける
+      const side = -1;
+
+      while (rem >= 50) {
+        ctx.beginPath();
+        ctx.moveTo(pos, 0);
+        ctx.lineTo(pos - 3, side * 8.5);
+        ctx.lineTo(pos - 6, 0);
+        ctx.closePath();
+        ctx.fill();
+        pos -= 7.5;
+        rem -= 50;
+      }
+      while (rem >= 10) {
+        ctx.beginPath();
+        ctx.moveTo(pos, 0);
+        ctx.lineTo(pos - 2.5, side * 8);
+        ctx.stroke();
+        pos -= 3.8;
+        rem -= 10;
+      }
+      if (rem >= 5) {
+        // 10ktがない場合は少し内側にずらす（5ktと10ktの識別）
+        if (pos === shaftLen) pos -= 3;
+        ctx.beginPath();
+        ctx.moveTo(pos, 0);
+        ctx.lineTo(pos - 1.5, side * 4.5);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    function drawStationPlot(ctx, x, y, baseSt, obs, isSelected, isHovered) {
+      ctx.save();
+
+      // 選択・ホバー時のターゲットリング
+      if (isSelected || isHovered) {
+        ctx.beginPath();
+        ctx.arc(x, y, isSelected ? 15 : 12, 0, Math.PI * 2);
+        ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.22)' : 'rgba(255, 255, 255, 0.12)';
+        ctx.fill();
+        ctx.strokeStyle = isSelected ? '#38bdf8' : '#94a3b8';
+        ctx.lineWidth = isSelected ? 1.8 : 1;
+        ctx.stroke();
+      }
+
+      // 風向矢羽根
+      drawWindBarb(ctx, x, y, obs.windDir, obs.windKt, isSelected ? '#7dd3fc' : '#e2e8f0', 1);
+
+      // 観測点中心円（全雲量：快晴は白抜き、晴は半分塗り、曇・雨・雪は全塗り）
+      ctx.beginPath();
+      ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#060b14';
+      ctx.fill();
+      ctx.strokeStyle = isSelected ? '#38bdf8' : '#f8fafc';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      if (obs.weather === 'partly_cloudy') {
+        ctx.beginPath();
+        ctx.arc(x, y, 4.2, -Math.PI / 2, Math.PI / 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+      } else if (['cloudy', 'fog', 'drizzle', 'rain', 'rain_heavy', 'snow', 'snow_heavy', 'thunder', 'storm'].includes(obs.weather)) {
+        ctx.beginPath();
+        ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+      }
+
+      // 左側：天気記号
+      drawWeatherSymbolGlyph(ctx, x - 13, y, obs.weather, 0.92);
+
+      // 左上：気温（℃）
+      ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = obs.temp <= 0 ? '#7dd3fc' : obs.temp >= 30 ? '#fda4af' : '#fde68a';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(Math.round(obs.temp).toString(), x - 7, y - 5);
+
+      // 右上：海面気圧下3桁（例: 1012.4 -> 124）
+      const pressCode = String(Math.round(obs.press * 10)).slice(-3);
+      ctx.fillStyle = '#a5f3fc';
+      ctx.textAlign = 'left';
+      ctx.fillText(pressCode, x + 7, y - 5);
+
+      // 下側：地点名（選択時または主要点）
+      ctx.font = isSelected ? 'bold 10px "Noto Sans JP", sans-serif' : '9px "Noto Sans JP", sans-serif';
+      ctx.fillStyle = isSelected ? '#38bdf8' : 'rgba(203, 213, 225, 0.85)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(baseSt.name, x, y + 7);
+
+      ctx.restore();
+    }
+
+    // --------------------------------------------------------------------------
+    // 10. メイン天気図キャンバス描画ループ（地図・気団・等圧線・風流線・前線・SYNOP）
+    // --------------------------------------------------------------------------
+    function initWindParticles(width, height) {
+      state.windParticles = [];
+      for (let i = 0; i < 190; i++) {
+        state.windParticles.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          age: Math.floor(Math.random() * 60),
+          maxAge: 45 + Math.floor(Math.random() * 40)
+        });
+      }
+    }
+
+    function renderMainCanvas() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
+        canvas.width = Math.floor(rect.width * dpr);
+        canvas.height = Math.floor(rect.height * dpr);
+        initWindParticles(rect.width, rect.height);
+      }
+
+      const width = rect.width;
+      const height = rect.height;
+      const preset = WEATHER_PRESETS[state.currentPresetId];
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, width, height);
+
+      // 1) 緯度経度10度刻みグリッド描画
+      ctx.save();
+      ctx.strokeStyle = 'rgba(30, 51, 82, 0.65)';
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([3, 3]);
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
+
+      for (let lon = 120; lon <= 150; lon += 10) {
+        const x = lonToX(lon, width);
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+        ctx.fillText(`${lon}°E`, x + 3, 12);
+      }
+      for (let lat = 20; lat <= 50; lat += 10) {
+        const y = latToY(lat, height);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+        if (lat < 50 && lat > 20) ctx.fillText(`${lat}°N`, 4, y - 3);
+      }
+      ctx.restore();
+
+      // 2) 気団オーバーレイ（ONの場合）
+      if (state.layers.airMass && preset.airMasses) {
+        for (const am of preset.airMasses) {
+          const cx = lonToX(am.lon, width);
+          const cy = latToY(am.lat, height);
+          const rxPx = (am.rx / (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon)) * width;
+          const ryPx = (am.ry / (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat)) * height;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rxPx, ryPx, 0, 0, Math.PI * 2);
+          ctx.fillStyle = am.color;
+          ctx.fill();
+          ctx.strokeStyle = am.border;
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+
+          ctx.font = 'bold 11px "Noto Sans JP", sans-serif';
+          ctx.fillStyle = am.border;
+          ctx.textAlign = 'center';
+          ctx.fillText(am.name, cx, cy - 4);
+          ctx.font = '9.5px "Noto Sans JP", sans-serif';
+          ctx.fillText(am.sub, cx, cy + 10);
+          ctx.restore();
+        }
+      }
+
+      // 3) 陸地ポリゴン（日本列島・朝鮮半島・中国東部・サハリン・台湾）
+      ctx.save();
+      for (const poly of COASTLINE_POLYGONS) {
+        ctx.beginPath();
+        poly.points.forEach(([lon, lat], idx) => {
+          const x = lonToX(lon, width);
+          const y = latToY(lat, height);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.closePath();
+        ctx.fillStyle = '#122238';
+        ctx.fill();
+        ctx.strokeStyle = '#2d4b73';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 4) 台風暴風域・強風域リング（台風プリセット時）
+      if (preset.id === 'typhoon') {
+        const ty = preset.centers.find((c) => c.type === 'TY');
+        if (ty) {
+          const tx = lonToX(ty.lon, width);
+          const tyPx = latToY(ty.lat, height);
+          const rStorm = (2.2 / (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon)) * width;
+          const rGale = (5.4 / (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon)) * width;
+
+          ctx.save();
+          // 強風域（15m/s以上：黄）
+          ctx.beginPath();
+          ctx.arc(tx, tyPx, rGale, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.08)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+          ctx.setLineDash([5, 3]);
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+
+          // 暴風域（25m/s以上：赤）
+          ctx.beginPath();
+          ctx.arc(tx, tyPx, rStorm, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+          ctx.setLineDash([]);
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 5) 等圧線レイヤー
+      if (state.layers.isobars) {
+        drawIsobars(ctx, width, height, preset);
+      }
+
+      // 6) 風向・風力ベクトルアニメーション流線レイヤー
+      if (state.layers.wind) {
+        ctx.save();
+        for (const p of state.windParticles) {
+          const lon = xToLon(p.x, width);
+          const lat = yToLat(p.y, height);
+          const vec = computeSurfaceWindVector(lon, lat, preset);
+
+          const nx = p.x + vec.vx;
+          const ny = p.y + vec.vy;
+
+          const alpha = Math.sin((p.age / p.maxAge) * Math.PI) * 0.65;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(nx, ny);
+          ctx.strokeStyle = vec.speed > 2.5
+            ? `rgba(251, 191, 36, ${alpha})`
+            : `rgba(56, 189, 248, ${alpha})`;
+          ctx.lineWidth = vec.speed > 2.5 ? 1.6 : 1.1;
+          ctx.stroke();
+
+          p.x = nx;
+          p.y = ny;
+          p.age++;
+
+          if (p.age >= p.maxAge || p.x < 0 || p.x > width || p.y < 0 || p.y > height) {
+            p.x = Math.random() * width;
+            p.y = Math.random() * height;
+            p.age = 0;
+          }
+        }
+        ctx.restore();
+      }
+
+      // 7) 前線レイヤー
+      if (state.layers.fronts) {
+        drawFronts(ctx, width, height, preset);
+      }
+
+      // 8) 高低気圧・台風中心マーク（H / L / 台）
+      if (state.layers.isobars) {
+        for (const c of preset.centers) {
+          const cx = lonToX(c.lon, width);
+          const cy = latToY(c.lat, height);
+          const isSel = state.selectedEntity.type === 'center' && state.selectedEntity.id === c.id;
+
+          ctx.save();
+          if (isSel) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.2)';
+            ctx.fill();
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+
+          // 中心バツ印（×）
+          ctx.strokeStyle = c.type === 'H' ? '#38bdf8' : '#f43f5e';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(cx - 4, cy - 4); ctx.lineTo(cx + 4, cy + 4);
+          ctx.moveTo(cx + 4, cy - 4); ctx.lineTo(cx - 4, cy + 4);
+          ctx.stroke();
+
+          // H / L / 台 テキスト
+          const symbolChar = c.type === 'H' ? 'H' : c.type === 'TY' ? '台' : 'L';
+          ctx.font = 'bold 20px "JetBrains Mono", "Noto Sans JP", sans-serif';
+          ctx.fillStyle = c.type === 'H' ? '#38bdf8' : '#f43f5e';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(symbolChar, cx, cy - 6);
+
+          // 中心気圧数値
+          ctx.font = 'bold 11px "JetBrains Mono", monospace';
+          ctx.fillStyle = '#f8fafc';
+          ctx.textBaseline = 'top';
+          ctx.fillText(`${c.pressure}`, cx, cy + 6);
+          ctx.restore();
+        }
+      }
+
+      // 9) 国際式天気記号（SYNOPプロット）レイヤー
+      if (state.layers.synop) {
+        for (const baseSt of BASE_STATIONS) {
+          const obs = preset.stations[baseSt.id];
+          if (!obs) continue;
+          const sx = lonToX(baseSt.lon, width);
+          const sy = latToY(baseSt.lat, height);
+          const isSel = state.selectedEntity.type === 'station' && state.selectedEntity.id === baseSt.id;
+          const isHov = state.hoveredEntity && state.hoveredEntity.type === 'station' && state.hoveredEntity.id === baseSt.id;
+          drawStationPlot(ctx, sx, sy, baseSt, obs, isSel, isHov);
+        }
+      }
+
+      ctx.restore();
+      state.animFrameId = requestAnimationFrame(renderMainCanvas);
+    }
+
+    // --------------------------------------------------------------------------
+    // 11. UI更新・詳細インスペクター・SYNOP拡大SVG描画
+    // --------------------------------------------------------------------------
+    function dirDegToJapanese(deg) {
+      const dirs = ['北', '北北東', '北東', '東北東', '東', '東南東', '南東', '南南東', '南', '南南西', '南西', '西南西', '西', '西北西', '北西', '北北西'];
+      const idx = Math.round(((deg % 360) / 22.5)) % 16;
+      return dirs[idx];
+    }
+
+    function renderSynopZoomSvg(obs) {
+      const container = document.getElementById('synopZoomBox');
+      const w = 80, h = 80, cx = 42, cy = 42;
+      const rad = ((obs.windDir - 90) * Math.PI) / 180;
+      const shaftLen = 26;
+      const ex = cx + Math.cos(rad) * shaftLen;
+      const ey = cy + Math.sin(rad) * shaftLen;
+
+      // 矢羽根SVGパーツ生成
+      let barbSvg = '';
+      if (obs.windKt <= 2) {
+        barbSvg = `<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="#38bdf8" stroke-width="1.5"/>`;
+      } else {
+        barbSvg += `<line x1="${cx}" y1="${cy}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#38bdf8" stroke-width="1.8"/>`;
+        let rem = Math.round(obs.windKt / 5) * 5;
+        let dist = shaftLen;
+        const perpRad = rad - Math.PI / 2;
+        while (rem >= 50) {
+          const bx = cx + Math.cos(rad) * dist;
+          const by = cy + Math.sin(rad) * dist;
+          const px = bx + Math.cos(perpRad) * 9 - Math.cos(rad) * 3;
+          const py = by + Math.sin(perpRad) * 9 - Math.sin(rad) * 3;
+          const bx2 = cx + Math.cos(rad) * (dist - 6);
+          const by2 = cy + Math.sin(rad) * (dist - 6);
+          barbSvg += `<polygon points="${bx.toFixed(1)},${by.toFixed(1)} ${px.toFixed(1)},${py.toFixed(1)} ${bx2.toFixed(1)},${by2.toFixed(1)}" fill="#38bdf8"/>`;
+          dist -= 8;
+          rem -= 50;
+        }
+        while (rem >= 10) {
+          const bx = cx + Math.cos(rad) * dist;
+          const by = cy + Math.sin(rad) * dist;
+          const px = bx + Math.cos(perpRad) * 9 - Math.cos(rad) * 2.5;
+          const py = by + Math.sin(perpRad) * 9 - Math.sin(rad) * 2.5;
+          barbSvg += `<line x1="${bx.toFixed(1)}" y1="${by.toFixed(1)}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="#38bdf8" stroke-width="1.6"/>`;
+          dist -= 4.2;
+          rem -= 10;
+        }
+        if (rem >= 5) {
+          const bx = cx + Math.cos(rad) * dist;
+          const by = cy + Math.sin(rad) * dist;
+          const px = bx + Math.cos(perpRad) * 5 - Math.cos(rad) * 1.5;
+          const py = by + Math.sin(perpRad) * 5 - Math.sin(rad) * 1.5;
+          barbSvg += `<line x1="${bx.toFixed(1)}" y1="${by.toFixed(1)}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="#38bdf8" stroke-width="1.6"/>`;
+        }
+      }
+
+      const isFilled = !['clear', 'partly_cloudy'].includes(obs.weather);
+      const pressCode = String(Math.round(obs.press * 10)).slice(-3);
+
+      container.innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" class="w-full h-full">
+          ${barbSvg}
+          <circle cx="${cx}" cy="${cy}" r="5.5" fill="${isFilled ? '#f8fafc' : '#060b14'}" stroke="#f8fafc" stroke-width="1.6"/>
+          ${obs.weather === 'partly_cloudy' ? `<path d="M${cx},${cy - 5.5} A5.5,5.5 0 0,1 ${cx},${cy + 5.5} Z" fill="#f8fafc"/>` : ''}
+          <text x="${cx - 10}" y="${cy - 9}" fill="#fde68a" font-family="JetBrains Mono" font-size="10" font-weight="bold" text-anchor="end">${Math.round(obs.temp)}</text>
+          <text x="${cx + 9}" y="${cy - 9}" fill="#67e8f9" font-family="JetBrains Mono" font-size="10" font-weight="bold" text-anchor="start">${pressCode}</text>
+          <text x="${cx - 12}" y="${cy + 4}" fill="#38bdf8" font-family="Noto Sans JP" font-size="9" font-weight="bold" text-anchor="end">${obs.weatherText.slice(0, 2)}</text>
+        </svg>
+      `;
+    }
+
+    function updateInspectorPanel() {
+      const preset = WEATHER_PRESETS[state.currentPresetId];
+
+      // プリセット概要更新
+      document.getElementById('headerChartCode').textContent = preset.code;
+      document.getElementById('mapTitleBadge').textContent = preset.shortTitle;
+      document.getElementById('mapSubtitle').textContent = preset.subtitle;
+      document.getElementById('overviewSeasonTag').textContent = preset.seasonTag;
+      document.getElementById('overviewTitle').textContent = preset.name;
+      document.getElementById('overviewDesc').textContent = preset.overview;
+      document.getElementById('overviewSeaOfJapan').textContent = preset.seaOfJapanWeather;
+      document.getElementById('overviewPacific').textContent = preset.pacificWeather;
+
+      // 選択中の対象オブジェクト詳細更新
+      const sel = state.selectedEntity;
+      const synopBox = document.getElementById('synopZoomBox');
+      const metricsBox = document.getElementById('entityMetrics');
+
+      if (sel.type === 'station') {
+        const baseSt = BASE_STATIONS.find((s) => s.id === sel.id) || BASE_STATIONS[6];
+        const obs = preset.stations[baseSt.id];
+        document.getElementById('entityTypeBadge').textContent = 'SYNOP STATION / 地上観測点';
+        document.getElementById('entityTypeBadge').className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        document.getElementById('entityCoords').textContent = `${baseSt.lat.toFixed(2)}°N ${baseSt.lon.toFixed(2)}°E`;
+        document.getElementById('entityTitle').textContent = `${baseSt.name} (${baseSt.en} / ${baseSt.id})`;
+        document.getElementById('entitySub').textContent = baseSt.region;
+
+        synopBox.classList.remove('hidden');
+        metricsBox.classList.remove('hidden');
+        renderSynopZoomSvg(obs);
+
+        const ms = (obs.windKt * 0.5144).toFixed(1);
+        document.getElementById('metricWeather').textContent = obs.weatherText;
+        document.getElementById('metricWind').textContent = `${dirDegToJapanese(obs.windDir)} ${obs.windKt}kt (${ms}m/s)`;
+        document.getElementById('metricTemp').textContent = `${obs.temp.toFixed(1)} ℃`;
+        document.getElementById('metricPress').textContent = `${obs.press} hPa`;
+        document.getElementById('entityAnalysisText').textContent = obs.analysis;
+      } else if (sel.type === 'center') {
+        const c = preset.centers.find((item) => item.id === sel.id) || preset.centers[0];
+        document.getElementById('entityTypeBadge').textContent = c.type === 'H' ? 'HIGH PRESSURE / 高気圧中心' : c.type === 'TY' ? 'TYPHOON / 台風中心' : 'LOW PRESSURE / 低気圧中心';
+        document.getElementById('entityTypeBadge').className = c.type === 'H'
+          ? 'text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30'
+          : 'text-[10px] font-mono px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30';
+        document.getElementById('entityCoords').textContent = `${c.lat.toFixed(1)}°N ${c.lon.toFixed(1)}°E`;
+        document.getElementById('entityTitle').textContent = `${c.label} (${c.pressure} hPa)`;
+        document.getElementById('entitySub').textContent = `進行速度・方向：${c.move}`;
+        synopBox.classList.add('hidden');
+        metricsBox.classList.add('hidden');
+        document.getElementById('entityAnalysisText').textContent = c.desc;
+      } else if (sel.type === 'front') {
+        const f = preset.fronts.find((item) => item.id === sel.id) || preset.fronts[0];
+        if (f) {
+          document.getElementById('entityTypeBadge').textContent = 'WEATHER FRONT / 前線解析';
+          document.getElementById('entityTypeBadge').className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30';
+          document.getElementById('entityCoords').textContent = `FRONT ID: ${f.id}`;
+          document.getElementById('entityTitle').textContent = f.name;
+          document.getElementById('entitySub').textContent = '気団と気団の境界（前線面と地表面の交線）';
+          synopBox.classList.add('hidden');
+          metricsBox.classList.add('hidden');
+          document.getElementById('entityAnalysisText').textContent = f.desc;
+        }
+      }
+
+      // クイック観測点ボタンのハイライト更新
+      document.querySelectorAll('.station-quick-btn').forEach((btn) => {
+        const active = sel.type === 'station' && btn.dataset.stationId === sel.id;
+        btn.className = active
+          ? 'station-quick-btn px-2 py-1 rounded text-[11px] font-bold bg-sky-500/25 text-sky-300 border border-sky-400 cursor-pointer'
+          : 'station-quick-btn px-2 py-1 rounded text-[11px] bg-wx-bg text-slate-300 hover:text-white border border-wx-border cursor-pointer';
+      });
+    }
+
+    // --------------------------------------------------------------------------
+    // 12. キャンバス上のクリック＆ホバーヒット判定
+    // --------------------------------------------------------------------------
+    function hitTestCanvas(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const mx = clientX - rect.left;
+      const my = clientY - rect.top;
+      const width = rect.width;
+      const height = rect.height;
+      const preset = WEATHER_PRESETS[state.currentPresetId];
+
+      // 1. 観測点（SYNOP）ヒット判定（半径18px以内）
+      if (state.layers.synop) {
+        for (const st of BASE_STATIONS) {
+          const sx = lonToX(st.lon, width);
+          const sy = latToY(st.lat, height);
+          if (Math.hypot(mx - sx, my - sy) <= 18) {
+            return { type: 'station', id: st.id };
+          }
+        }
+      }
+
+      // 2. 高低気圧中心ヒット判定（半径24px以内）
+      if (state.layers.isobars) {
+        for (const c of preset.centers) {
+          const cx = lonToX(c.lon, width);
+          const cy = latToY(c.lat, height);
+          if (Math.hypot(mx - cx, my - cy) <= 24) {
+            return { type: 'center', id: c.id };
+          }
+        }
+      }
+
+      // 3. 前線ヒット判定（曲線サンプル点から14px以内）
+      if (state.layers.fronts) {
+        for (const f of preset.fronts) {
+          const pxPts = f.points.map(([lon, lat]) => ({ x: lonToX(lon, width), y: latToY(lat, height) }));
+          const smooth = sampleSmoothCurve(pxPts, 15);
+          for (const pt of smooth) {
+            if (Math.hypot(mx - pt.x, my - pt.y) <= 14) {
+              return { type: 'front', id: f.id };
+            }
+          }
+        }
+      }
+
+      return null;
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const lon = xToLon(mx, rect.width);
+      const lat = yToLat(my, rect.height);
+      const preset = WEATHER_PRESETS[state.currentPresetId];
+      const estP = computePressureAt(lon, lat, preset);
+
+      document.getElementById('cursorLatLon').textContent = `${lat.toFixed(1)}°N ${lon.toFixed(1)}°E`;
+      document.getElementById('cursorEstPressure').textContent = `${estP.toFixed(1)} hPa`;
+
+      const hit = hitTestCanvas(e.clientX, e.clientY);
+      state.hoveredEntity = hit;
+      canvas.style.cursor = hit ? 'pointer' : 'crosshair';
+    });
+
+    canvas.addEventListener('click', (e) => {
+      const hit = hitTestCanvas(e.clientX, e.clientY);
+
+      // クイズの図上クリックモード中なら判定処理へ
+      if (state.quiz.active && state.quiz.mapClickListening && hit) {
+        handleQuizMapClick(hit);
+        return;
+      }
+
+      if (hit) {
+        state.selectedEntity = hit;
+        // 右側パネルの「気象解析・地点詳細」タブをアクティブ化
+        activateRightTab('inspector');
+        updateInspectorPanel();
+      }
+    });
+
+    // --------------------------------------------------------------------------
+    // 13. 天気図記号辞典タブの初期化（前線断面SVG・SYNOP図解・風力矢羽根一覧）
+    // --------------------------------------------------------------------------
+    function renderFrontCrossSectionSvg(frontKey) {
+      const doc = FRONT_DOCS[frontKey];
+      const box = document.getElementById('frontCrossSectionBox');
+
+      let svgContent = '';
+      if (frontKey === 'cold') {
+        svgContent = `
+          <svg viewBox="0 0 320 130" class="w-full h-32">
+            <rect width="320" height="130" fill="#070d19" rx="6"/>
+            <line x1="10" y1="112" x2="310" y2="112" stroke="#475569" stroke-width="2"/>
+            <!-- 寒気くさび -->
+            <path d="M10,112 L175,112 C155,75 110,45 10,35 Z" fill="rgba(59, 130, 246, 0.28)" stroke="#3b82f6" stroke-width="2"/>
+            <text x="58" y="88" fill="#93c5fd" font-size="11" font-weight="bold">寒気団 (重く冷たい)</text>
+            <path d="M85,98 L135,98" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowB)"/>
+            <!-- 暖気押し上げ -->
+            <text x="235" y="92" fill="#fca5a5" font-size="11" font-weight="bold">暖気団</text>
+            <path d="M195,95 C185,70 175,45 165,24" fill="none" stroke="#f87171" stroke-width="2" stroke-dasharray="3 2"/>
+            <!-- 積乱雲 -->
+            <path d="M145,65 Q135,45 150,32 Q155,14 175,16 Q195,14 200,32 Q212,48 195,65 Z" fill="rgba(226, 232, 240, 0.22)" stroke="#e2e8f0" stroke-width="1.5"/>
+            <text x="172" y="42" fill="#f8fafc" font-size="9.5" text-anchor="middle" font-weight="bold">積乱雲(Cb)</text>
+            <!-- 激しい雨 -->
+            <line x1="162" y1="68" x2="156" y2="108" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <line x1="176" y1="68" x2="170" y2="108" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <line x1="190" y1="68" x2="184" y2="108" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <text x="260" y="20" fill="#60a5fa" font-size="10" font-weight="bold">進行方向 →</text>
+          </svg>
+        `;
+      } else if (frontKey === 'warm') {
+        svgContent = `
+          <svg viewBox="0 0 320 130" class="w-full h-32">
+            <rect width="320" height="130" fill="#070d19" rx="6"/>
+            <line x1="10" y1="112" x2="310" y2="112" stroke="#475569" stroke-width="2"/>
+            <!-- 寒気（緩い勾配） -->
+            <path d="M85,112 L310,112 L310,32 C230,52 150,82 85,112 Z" fill="rgba(59, 130, 246, 0.24)" stroke="#ef4444" stroke-width="2"/>
+            <text x="220" y="95" fill="#93c5fd" font-size="11" font-weight="bold">寒気団（後退）</text>
+            <!-- 暖気滑昇 -->
+            <text x="45" y="72" fill="#fca5a5" font-size="11" font-weight="bold">暖気団</text>
+            <path d="M40,86 C110,65 190,42 275,24" fill="none" stroke="#f87171" stroke-width="2" stroke-dasharray="4 2"/>
+            <!-- 層状雲 -->
+            <path d="M95,88 Q140,68 205,52 Q265,36 295,28 L295,44 Q215,62 125,92 Z" fill="rgba(226, 232, 240, 0.22)" stroke="#cbd5e1" stroke-width="1.3"/>
+            <text x="175" y="64" fill="#f8fafc" font-size="9" text-anchor="middle">乱層雲(Ns) → 高層雲 → 巻雲</text>
+            <!-- 広範囲の地雨 -->
+            <line x1="125" y1="92" x2="122" y2="110" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="3 2"/>
+            <line x1="150" y1="84" x2="147" y2="110" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="3 2"/>
+            <line x1="175" y1="76" x2="172" y2="110" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="3 2"/>
+            <line x1="200" y1="68" x2="197" y2="110" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="3 2"/>
+            <text x="260" y="18" fill="#f87171" font-size="10" font-weight="bold">進行方向 →</text>
+          </svg>
+        `;
+      } else if (frontKey === 'stationary') {
+        svgContent = `
+          <svg viewBox="0 0 320 130" class="w-full h-32">
+            <rect width="320" height="130" fill="#070d19" rx="6"/>
+            <line x1="10" y1="112" x2="310" y2="112" stroke="#475569" stroke-width="2"/>
+            <path d="M10,112 L160,112 C175,75 195,45 225,25 L10,25 Z" fill="rgba(59, 130, 246, 0.22)" stroke="#3b82f6" stroke-width="1.8"/>
+            <path d="M160,112 L310,112 L310,25 L225,25 C195,45 175,75 160,112 Z" fill="rgba(239, 68, 68, 0.18)" stroke="#ef4444" stroke-width="1.8"/>
+            <text x="65" y="80" fill="#93c5fd" font-size="11" font-weight="bold">北側の冷気団</text>
+            <text x="245" y="80" fill="#fca5a5" font-size="11" font-weight="bold">南側の暖湿気</text>
+            <ellipse cx="178" cy="48" rx="48" ry="18" fill="rgba(226, 232, 240, 0.25)" stroke="#e2e8f0" stroke-width="1.4"/>
+            <text x="178" y="51" fill="#fff" font-size="9.5" text-anchor="middle" font-weight="bold">停滞前線帯の雲</text>
+            <line x1="158" y1="66" x2="158" y2="110" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3 2"/>
+            <line x1="178" y1="66" x2="178" y2="110" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3 2"/>
+            <line x1="198" y1="66" x2="198" y2="110" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3 2"/>
+          </svg>
+        `;
+      } else {
+        svgContent = `
+          <svg viewBox="0 0 320 130" class="w-full h-32">
+            <rect width="320" height="130" fill="#070d19" rx="6"/>
+            <line x1="10" y1="112" x2="310" y2="112" stroke="#475569" stroke-width="2"/>
+            <path d="M10,112 L160,112 L135,62 L10,45 Z" fill="rgba(59, 130, 246, 0.28)" stroke="#3b82f6" stroke-width="1.8"/>
+            <path d="M160,112 L310,112 L310,45 L185,62 Z" fill="rgba(34, 211, 238, 0.20)" stroke="#22d3ee" stroke-width="1.8"/>
+            <path d="M135,62 L160,112 L185,62 L235,20 L85,20 Z" fill="rgba(239, 68, 68, 0.24)" stroke="#a855f7" stroke-width="2"/>
+            <text x="160" y="42" fill="#f3e8ff" font-size="10.5" text-anchor="middle" font-weight="bold">押し上げられた暖気</text>
+            <text x="70" y="95" fill="#93c5fd" font-size="10" font-weight="bold">後面の寒気</text>
+            <text x="245" y="95" fill="#67e8f9" font-size="10" font-weight="bold">前面の寒気</text>
+          </svg>
+        `;
+      }
+
+      box.innerHTML = svgContent;
+      document.getElementById('frontDocDetails').innerHTML = `
+        <div class="font-bold text-slate-100">${doc.title}</div>
+        <div><span class="text-sky-400 font-semibold">前線面の傾き:</span> ${doc.slope}</div>
+        <div><span class="text-sky-400 font-semibold">特徴的な雲形:</span> ${doc.clouds}</div>
+        <div><span class="text-sky-400 font-semibold">天気変化:</span> ${doc.weather}</div>
+      `;
+    }
+
+    function initDictionaryTab() {
+      renderFrontCrossSectionSvg('cold');
+
+      document.querySelectorAll('.front-doc-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.front-doc-btn').forEach((b) => {
+            b.className = 'front-doc-btn py-1.5 px-2 rounded bg-wx-bg border border-wx-border text-slate-400 hover:text-slate-200 text-[11px] font-bold cursor-pointer';
+          });
+          btn.className = 'front-doc-btn active py-1.5 px-2 rounded bg-sky-500/20 border border-sky-400 text-sky-200 text-[11px] font-bold cursor-pointer';
+          renderFrontCrossSectionSvg(btn.dataset.frontDoc);
+        });
+      });
+
+      // SYNOP解剖図SVG
+      document.getElementById('synopAnatomySvg').innerHTML = `
+        <rect width="150" height="130" fill="#070d19" rx="8"/>
+        <line x1="75" y1="65" x2="40" y2="30" stroke="#38bdf8" stroke-width="2"/>
+        <line x1="40" y1="30" x2="48" y2="20" stroke="#38bdf8" stroke-width="2"/>
+        <line x1="45" y1="35" x2="53" y2="25" stroke="#38bdf8" stroke-width="2"/>
+        <circle cx="75" cy="65" r="8" fill="#f8fafc" stroke="#38bdf8" stroke-width="2"/>
+        <text x="48" y="52" fill="#fde68a" font-family="JetBrains Mono" font-size="13" font-weight="bold" text-anchor="end">12</text>
+        <text x="102" y="52" fill="#67e8f9" font-family="JetBrains Mono" font-size="13" font-weight="bold" text-anchor="start">124</text>
+        <circle cx="42" cy="68" r="4.5" fill="#38bdf8"/>
+        <text x="42" y="84" fill="#94a3b8" font-size="9" text-anchor="middle">天気(ww)</text>
+        <path d="M104,64 L112,72 L120,72" fill="none" stroke="#c084fc" stroke-width="2"/>
+        <text x="115" y="84" fill="#94a3b8" font-size="9" text-anchor="middle">気圧変化</text>
+      `;
+
+      // 天気記号一覧カード生成
+      const symGrid = document.getElementById('weatherSymbolGrid');
+      WEATHER_SYMBOLS_INFO.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.className = 'p-2 rounded-lg bg-wx-bg hover:bg-slate-800 border border-wx-border flex flex-col items-center gap-1 transition cursor-pointer';
+        const miniCanvas = document.createElement('canvas');
+        miniCanvas.width = 32;
+        miniCanvas.height = 24;
+        const mctx = miniCanvas.getContext('2d');
+        drawWeatherSymbolGlyph(mctx, 16, 12, item.code, 1.15);
+
+        const labelSpan = document.createElement('span');
+        labelSpan.className = 'text-[10px] text-slate-200 font-medium';
+        labelSpan.textContent = item.label.split(' ')[0];
+
+        btn.appendChild(miniCanvas);
+        btn.appendChild(labelSpan);
+        btn.addEventListener('click', () => {
+          document.getElementById('weatherSymbolDesc').innerHTML = `<strong class="text-sky-300">${item.label}:</strong> ${item.desc}`;
+        });
+        symGrid.appendChild(btn);
+      });
+
+      // 風力矢羽根ノット表生成
+      const barbTable = document.getElementById('windBarbTable');
+      WIND_BARB_LEVELS.forEach((lvl) => {
+        const card = document.createElement('div');
+        card.className = 'bg-wx-bg border border-wx-border rounded-lg p-2 flex flex-col items-center text-center';
+        const c = document.createElement('canvas');
+        c.width = 64;
+        c.height = 26;
+        const bctx = c.getContext('2d');
+        bctx.beginPath();
+        bctx.arc(14, 15, 4, 0, Math.PI * 2);
+        bctx.strokeStyle = '#94a3b8';
+        bctx.stroke();
+        drawWindBarb(bctx, 14, 15, 90, lvl.kt, '#38bdf8', 1.1);
+
+        card.appendChild(c);
+        card.innerHTML += `
+          <div class="font-mono font-bold text-sky-300 text-[11px]">${lvl.kt} kt</div>
+          <div class="text-[9.5px] text-slate-400">${lvl.ms}</div>
+          <div class="text-[9px] text-slate-500 mt-0.5">${lvl.desc}</div>
+        `;
+        barbTable.appendChild(card);
+      });
+    }
+
+    // --------------------------------------------------------------------------
+    // 14. 気圧傾度力＆地衡風シミュレーターロジック
+    // --------------------------------------------------------------------------
+    function updatePgfSimulator() {
+      const dP = Number(document.getElementById('sliderDeltaP').value);
+      const dN = Number(document.getElementById('sliderDeltaN').value);
+      const lat = Number(document.getElementById('sliderLat').value);
+
+      document.getElementById('valDeltaP').textContent = `${dP} hPa`;
+      document.getElementById('valDeltaN').textContent = `${dN} km`;
+      document.getElementById('valLat').textContent = `${lat}°N`;
+
+      // Vg = (1 / (rho * f)) * (dP_Pa / dN_m)
+      const rho = 1.25;
+      const omega = 7.292e-5;
+      const f = 2 * omega * Math.sin((lat * Math.PI) / 180);
+      const dP_Pa = dP * 100;
+      const dN_m = dN * 1000;
+
+      const vg = dP_Pa / (rho * f * dN_m);
+      const vgKt = vg * 1.94384;
+      const vSurf = vg * 0.6;
+
+      let beaufort = '風力3：軟風';
+      if (vSurf >= 32.7) beaufort = '風力12：颶風（猛烈な風）';
+      else if (vSurf >= 28.5) beaufort = '風力11：暴風';
+      else if (vSurf >= 24.5) beaufort = '風力10：全強風';
+      else if (vSurf >= 20.8) beaufort = '風力9：大強風';
+      else if (vSurf >= 17.2) beaufort = '風力8：疾強風';
+      else if (vSurf >= 13.9) beaufort = '風力7：強風';
+      else if (vSurf >= 10.8) beaufort = '風力6：雄風';
+      else if (vSurf >= 8.0) beaufort = '風力5：疾風';
+      else if (vSurf >= 5.5) beaufort = '風力4：和風';
+
+      document.getElementById('resGeoWind').textContent = `${vg.toFixed(1)} m/s`;
+      document.getElementById('resGeoKnot').textContent = `(${vgKt.toFixed(1)} kt)`;
+      document.getElementById('resSurfWind').textContent = `${vSurf.toFixed(1)} m/s`;
+      document.getElementById('resBeaufort').textContent = beaufort;
+
+      // ビジュアル描画（等圧線の間隔と気圧傾度力・コリオリ力・地衡風ベクトル）
+      const pCanvas = document.getElementById('pgfCanvas');
+      const rect = pCanvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      pCanvas.width = Math.max(280, rect.width) * dpr;
+      pCanvas.height = 176 * dpr;
+      const pctx = pCanvas.getContext('2d');
+      pctx.scale(dpr, dpr);
+      const w = pCanvas.width / dpr;
+      const h = 176;
+
+      pctx.fillStyle = '#070d19';
+      pctx.fillRect(0, 0, w, h);
+
+      // 距離dNに応じた等圧線間隔（100km〜1000km -> 16px〜55px）
+      const spacing = 14 + (dN / 1000) * 40;
+      pctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      pctx.lineWidth = 1.4;
+      pctx.font = '10px "JetBrains Mono", monospace';
+      pctx.fillStyle = '#7dd3fc';
+
+      let pVal = 1020;
+      for (let y = h - 22; y >= 18; y -= spacing) {
+        pctx.beginPath();
+        pctx.moveTo(12, y);
+        pctx.lineTo(w - 12, y);
+        pctx.stroke();
+        pctx.fillText(`${pVal} hPa`, 16, y - 3);
+        pVal -= 4;
+      }
+
+      pctx.fillStyle = '#f43f5e';
+      pctx.font = 'bold 11px "Noto Sans JP", sans-serif';
+      pctx.fillText('低圧側 (L)', w - 72, 16);
+      pctx.fillStyle = '#38bdf8';
+      pctx.fillText('高圧側 (H)', w - 72, h - 8);
+
+      // 中央空気塊と力のベクトル図
+      const cx = w * 0.48;
+      const cy = h * 0.52;
+      const vecLen = Math.min(85, Math.max(22, vg * 1.4));
+
+      // 気圧傾度力（上向き）
+      pctx.strokeStyle = '#f43f5e';
+      pctx.lineWidth = 2;
+      pctx.beginPath();
+      pctx.moveTo(cx, cy);
+      pctx.lineTo(cx, cy - 36);
+      pctx.stroke();
+      pctx.fillStyle = '#fda4af';
+      pctx.font = '9.5px "Noto Sans JP", sans-serif';
+      pctx.fillText('気圧傾度力', cx + 5, cy - 28);
+
+      // コリオリ力（下向き）
+      pctx.strokeStyle = '#a855f7';
+      pctx.beginPath();
+      pctx.moveTo(cx, cy);
+      pctx.lineTo(cx, cy + 36);
+      pctx.stroke();
+      pctx.fillStyle = '#d8b4fe';
+      pctx.fillText('コリオリ力', cx + 5, cy + 34);
+
+      // 地衡風ベクトル（右向き・等圧線に平行）
+      pctx.strokeStyle = '#38bdf8';
+      pctx.lineWidth = 3;
+      pctx.beginPath();
+      pctx.moveTo(cx, cy);
+      pctx.lineTo(cx + vecLen, cy);
+      pctx.stroke();
+      pctx.fillStyle = '#38bdf8';
+      pctx.beginPath();
+      pctx.moveTo(cx + vecLen + 6, cy);
+      pctx.lineTo(cx + vecLen - 3, cy - 5);
+      pctx.lineTo(cx + vecLen - 3, cy + 5);
+      pctx.closePath();
+      pctx.fill();
+      pctx.font = 'bold 10px "Noto Sans JP", sans-serif';
+      pctx.fillText(`地衡風 ${vg.toFixed(1)}m/s`, cx + 12, cy - 7);
+
+      // 空気塊円
+      pctx.beginPath();
+      pctx.arc(cx, cy, 5, 0, Math.PI * 2);
+      pctx.fillStyle = '#f8fafc';
+      pctx.fill();
+    }
+
+    // --------------------------------------------------------------------------
+    // 15. 実践演習・天気図読解テストモード（全10問）
+    // --------------------------------------------------------------------------
+    function startQuiz(shuffle = false) {
+      const list = [...QUIZ_BANK];
+      if (shuffle) {
+        for (let i = list.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [list[i], list[j]] = [list[j], list[i]];
+        }
+      }
+      state.quiz = {
+        active: true,
+        questions: list,
+        currentIndex: 0,
+        score: 0,
+        answered: false,
+        mapClickListening: false
+      };
+
+      document.getElementById('quizModal').classList.remove('hidden');
+      document.getElementById('quizBody').classList.remove('hidden');
+      document.getElementById('quizFooter').classList.remove('hidden');
+      document.getElementById('quizResultSummary').classList.add('hidden');
+      renderQuizQuestion();
+    }
+
+    function renderQuizQuestion() {
+      const q = state.quiz.questions[state.quiz.currentIndex];
+      state.quiz.answered = false;
+      state.quiz.mapClickListening = false;
+
+      // 背景の天気図を問題のプリセットへ自動同期
+      if (q.preset && state.currentPresetId !== q.preset) {
+        selectPreset(q.preset);
+      }
+
+      const idx = state.quiz.currentIndex + 1;
+      const total = state.quiz.questions.length;
+      document.getElementById('quizProgressLabel').textContent = `QUESTION ${idx} / ${total}`;
+      document.getElementById('quizScoreLabel').textContent = `SCORE: ${state.quiz.score * 10} pts`;
+      document.getElementById('quizProgressBar').style.width = `${(idx / total) * 100}%`;
+      document.getElementById('quizCategoryBadge').textContent = q.category;
+      document.getElementById('quizQuestionText').textContent = q.question;
+
+      // SYNOPデモ図が必要な場合
+      const visualBox = document.getElementById('quizVisualBox');
+      if (q.synopDemo) {
+        visualBox.classList.remove('hidden');
+        visualBox.innerHTML = `<div class="flex items-center gap-4">
+          <div id="quizSynopTarget" class="w-24 h-24 rounded-xl bg-wx-panel border border-sky-400/50"></div>
+          <div class="text-xs text-slate-300 space-y-1">
+            <div class="font-bold text-sky-300">観測地点 SYNOP プロット拡大図</div>
+            <div>左上：気温 / 右上：海面気圧 / 左：天気記号 / 矢羽根：風向・風力</div>
+          </div>
+        </div>`;
+        // 一時的に描画関数を流用
+        const tempTarget = document.getElementById('quizSynopTarget');
+        const origBox = document.getElementById('synopZoomBox');
+        const backupHtml = origBox.innerHTML;
+        renderSynopZoomSvg(q.synopDemo);
+        tempTarget.innerHTML = origBox.innerHTML;
+        origBox.innerHTML = backupHtml;
+      } else {
+        visualBox.classList.add('hidden');
+        visualBox.innerHTML = '';
+      }
+
+      const optionsBox = document.getElementById('quizOptionsContainer');
+      const mapClickBox = document.getElementById('quizMapClickTriggerBox');
+      const expBox = document.getElementById('quizExplanationBox');
+      const nextBtn = document.getElementById('btnNextQuestion');
+
+      optionsBox.innerHTML = '';
+      expBox.classList.add('hidden');
+      nextBtn.classList.add('hidden');
+      document.getElementById('quizCanvasBanner').classList.add('hidden');
+      document.getElementById('floatingQuizReturnBar').classList.add('hidden');
+
+      if (q.type === 'choice') {
+        mapClickBox.classList.add('hidden');
+        q.options.forEach((optText, i) => {
+          const btn = document.createElement('button');
+          btn.className = 'w-full text-left p-3.5 rounded-xl bg-wx-card hover:bg-slate-800 border border-wx-border text-xs sm:text-sm text-slate-200 transition flex items-start gap-3 cursor-pointer';
+          btn.innerHTML = `
+            <span class="w-6 h-6 rounded-md bg-wx-bg border border-wx-border flex items-center justify-center font-mono font-bold text-sky-400 shrink-0">${['A', 'B', 'C', 'D'][i]}</span>
+            <span class="pt-0.5 leading-relaxed">${optText}</span>
+          `;
+          btn.addEventListener('click', () => handleQuizChoiceAnswer(i, btn));
+          optionsBox.appendChild(btn);
+        });
+      } else if (q.type === 'map_click') {
+        mapClickBox.classList.remove('hidden');
+        state.quiz.mapClickListening = true;
+      }
+    }
+
+    function handleQuizChoiceAnswer(selectedIdx, clickedBtn) {
+      if (state.quiz.answered) return;
+      state.quiz.answered = true;
+      const q = state.quiz.questions[state.quiz.currentIndex];
+      const isCorrect = selectedIdx === q.answerIndex;
+      if (isCorrect) state.quiz.score++;
+
+      const allBtns = document.getElementById('quizOptionsContainer').querySelectorAll('button');
+      allBtns.forEach((btn, idx) => {
+        btn.disabled = true;
+        if (idx === q.answerIndex) {
+          btn.className = 'w-full text-left p-3.5 rounded-xl bg-emerald-500/20 border-2 border-emerald-400 text-xs sm:text-sm text-emerald-100 flex items-start gap-3';
+        } else if (idx === selectedIdx && !isCorrect) {
+          btn.className = 'w-full text-left p-3.5 rounded-xl bg-rose-500/20 border-2 border-rose-400 text-xs sm:text-sm text-rose-100 flex items-start gap-3';
+        }
+      });
+
+      showQuizExplanation(isCorrect, q.explanation);
+    }
+
+    function handleQuizMapClick(hit) {
+      if (state.quiz.answered) return;
+      const q = state.quiz.questions[state.quiz.currentIndex];
+      state.quiz.answered = true;
+      state.quiz.mapClickListening = false;
+
+      // モーダル再表示
+      document.getElementById('quizModal').classList.remove('hidden');
+      document.getElementById('quizCanvasBanner').classList.add('hidden');
+      document.getElementById('floatingQuizReturnBar').classList.add('hidden');
+      document.getElementById('quizMapClickTriggerBox').classList.add('hidden');
+
+      const isCorrect = hit.type === q.targetType && hit.id === q.targetId;
+      if (isCorrect) state.quiz.score++;
+
+      // 正解地点をハイライト選択
+      state.selectedEntity = { type: q.targetType, id: q.targetId };
+      updateInspectorPanel();
+
+      showQuizExplanation(isCorrect, q.explanation);
+    }
+
+    function showQuizExplanation(isCorrect, text) {
+      document.getElementById('quizScoreLabel').textContent = `SCORE: ${state.quiz.score * 10} pts`;
+      const expBox = document.getElementById('quizExplanationBox');
+      const headline = document.getElementById('quizResultHeadline');
+      expBox.classList.remove('hidden');
+
+      if (isCorrect) {
+        expBox.className = 'rounded-xl p-3.5 border border-emerald-500/50 bg-emerald-950/50 text-xs leading-relaxed space-y-1';
+        headline.className = 'font-bold text-sm text-emerald-400';
+        headline.textContent = '✓ 正解！的確な天気図読解です';
+      } else {
+        expBox.className = 'rounded-xl p-3.5 border border-rose-500/50 bg-rose-950/50 text-xs leading-relaxed space-y-1';
+        headline.className = 'font-bold text-sm text-rose-400';
+        headline.textContent = '✗ 不正解 — 解説を確認しましょう';
+      }
+      document.getElementById('quizExplanationText').textContent = text;
+
+      const nextBtn = document.getElementById('btnNextQuestion');
+      nextBtn.classList.remove('hidden');
+      nextBtn.textContent = state.quiz.currentIndex + 1 >= state.quiz.questions.length ? '総合結果を見る →' : '次の問題へ →';
+    }
+
+    function showQuizFinalResult() {
+      document.getElementById('quizBody').classList.add('hidden');
+      document.getElementById('quizFooter').classList.add('hidden');
+      const summary = document.getElementById('quizResultSummary');
+      summary.classList.remove('hidden');
+
+      const score = state.quiz.score;
+      const total = state.quiz.questions.length;
+      document.getElementById('finalScoreText').textContent = `${total}問中 ${score}問正解 (${score * 10}点)`;
+
+      let rank = 'C', title = '気象観測ビギナー', comment = '天気図記号辞典と各気圧配置の解説を見ながら、もう一度挑戦してみましょう！';
+      if (score >= 9) {
+        rank = 'S'; title = '気象予報士級・総観解析マスター';
+        comment = '総観規模の気圧配置、前線の立体構造、国際式天気記号（SYNOP）の細部まで完璧に読み解けています！';
+      } else if (score >= 7) {
+        rank = 'A'; title = '航空気象ブリーフィング上級者';
+        comment = '主要な気圧配置と天気記号の読解力は非常に高い水準です。さらなる精密解析を目指しましょう。';
+      } else if (score >= 5) {
+        rank = 'B'; title = '地上天気図アナリスト見習い';
+        comment = '基本的な気圧配置は把握できています。風向矢羽根と前線通過時の気象変化を復習するとさらに伸びます。';
+      }
+
+      document.getElementById('finalRankBadge').textContent = rank;
+      document.getElementById('finalRankTitle').textContent = title;
+      document.getElementById('finalRankComment').textContent = comment;
+    }
+
+    // --------------------------------------------------------------------------
+    // 16. コントロール初期化・イベントバインディング
+    // --------------------------------------------------------------------------
+    function selectPreset(presetId) {
+      state.currentPresetId = presetId;
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        const active = btn.dataset.presetId === presetId;
+        btn.className = active
+          ? 'preset-btn w-full text-left p-2.5 rounded-lg bg-sky-500/20 border border-sky-400 text-sky-100 transition cursor-pointer shadow-sm'
+          : 'preset-btn w-full text-left p-2.5 rounded-lg bg-wx-card/60 hover:bg-wx-card border border-wx-border/80 text-slate-300 transition cursor-pointer';
+      });
+      updateInspectorPanel();
+    }
+
+    function activateRightTab(tabName) {
+      document.querySelectorAll('.right-tab').forEach((tab) => {
+        const active = tab.dataset.tab === tabName;
+        tab.className = active
+          ? 'right-tab active py-3 px-2 text-center border-b-2 border-sky-400 text-sky-300 bg-sky-500/10 transition cursor-pointer'
+          : 'right-tab py-3 px-2 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition cursor-pointer';
+      });
+      document.querySelectorAll('.tab-content').forEach((content) => {
+        content.classList.toggle('hidden', content.id !== `tab-${tabName}`);
+      });
+      if (tabName === 'simulator') {
+        updatePgfSimulator();
+      }
+    }
+
+    function initApp() {
+      // 1. 気圧配置プリセットボタン生成
+      const presetList = document.getElementById('presetList');
+      Object.values(WEATHER_PRESETS).forEach((p, idx) => {
+        const btn = document.createElement('button');
+        btn.dataset.presetId = p.id;
+        btn.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-xs">${idx + 1}. ${p.name}</span>
+            <span class="text-[10px] font-mono text-sky-400">${p.seasonTag.split('・')[0]}</span>
+          </div>
+          <div class="text-[10px] text-slate-400 truncate mt-0.5">${p.subtitle}</div>
+        `;
+        btn.addEventListener('click', () => selectPreset(p.id));
+        presetList.appendChild(btn);
+      });
+
+      // 2. 主要観測点クイック切替ボタン生成
+      const quickBox = document.getElementById('stationQuickButtons');
+      ['47412', '47420', '47590', '47600', '47662', '47772', '47807', '47936'].forEach((stId) => {
+        const st = BASE_STATIONS.find((s) => s.id === stId);
+        if (!st) return;
+        const btn = document.createElement('button');
+        btn.dataset.stationId = st.id;
+        btn.textContent = st.name;
+        btn.addEventListener('click', () => {
+          state.selectedEntity = { type: 'station', id: st.id };
+          updateInspectorPanel();
+        });
+        quickBox.appendChild(btn);
+      });
+
+      // 3. レイヤートグルバインディング
+      document.getElementById('layerIsobars').addEventListener('change', (e) => { state.layers.isobars = e.target.checked; });
+      document.getElementById('layerFronts').addEventListener('change', (e) => { state.layers.fronts = e.target.checked; });
+      document.getElementById('layerSynop').addEventListener('change', (e) => { state.layers.synop = e.target.checked; });
+      document.getElementById('layerWind').addEventListener('change', (e) => { state.layers.wind = e.target.checked; });
+      document.getElementById('layerAirMass').addEventListener('change', (e) => { state.layers.airMass = e.target.checked; });
+
+      document.getElementById('btnResetLayers').addEventListener('click', () => {
+        state.layers = { isobars: true, fronts: true, synop: true, wind: true, airMass: false };
+        document.getElementById('layerIsobars').checked = true;
+        document.getElementById('layerFronts').checked = true;
+        document.getElementById('layerSynop').checked = true;
+        document.getElementById('layerWind').checked = true;
+        document.getElementById('layerAirMass').checked = false;
+      });
+
+      // 4. 右パネルタブ切替
+      document.querySelectorAll('.right-tab').forEach((tab) => {
+        tab.addEventListener('click', () => activateRightTab(tab.dataset.tab));
+      });
+
+      // 5. 気圧傾度力シミュレータースライダー
+      ['sliderDeltaP', 'sliderDeltaN', 'sliderLat'].forEach((id) => {
+        document.getElementById(id).addEventListener('input', updatePgfSimulator);
+      });
+
+      // 6. クイズモーダルイベント
+      document.getElementById('btnOpenQuiz').addEventListener('click', () => startQuiz(false));
+      document.getElementById('btnCloseQuiz').addEventListener('click', () => {
+        state.quiz.active = false;
+        state.quiz.mapClickListening = false;
+        document.getElementById('quizModal').classList.add('hidden');
+        document.getElementById('quizCanvasBanner').classList.add('hidden');
+        document.getElementById('floatingQuizReturnBar').classList.add('hidden');
+      });
+      document.getElementById('btnNextQuestion').addEventListener('click', () => {
+        if (state.quiz.currentIndex + 1 >= state.quiz.questions.length) {
+          showQuizFinalResult();
+        } else {
+          state.quiz.currentIndex++;
+          renderQuizQuestion();
+        }
+      });
+      document.getElementById('btnShuffleRestart').addEventListener('click', () => startQuiz(true));
+      document.getElementById('btnRetryQuiz').addEventListener('click', () => startQuiz(true));
+      document.getElementById('btnFinishQuiz').addEventListener('click', () => {
+        state.quiz.active = false;
+        document.getElementById('quizModal').classList.add('hidden');
+      });
+
+      // 図上クリック問題でのモーダル最小化・復帰
+      document.getElementById('btnActivateMapClick').addEventListener('click', () => {
+        const q = state.quiz.questions[state.quiz.currentIndex];
+        document.getElementById('quizModal').classList.add('hidden');
+        document.getElementById('quizCanvasBanner').classList.remove('hidden');
+        document.getElementById('quizCanvasPromptText').textContent = q.promptShort || q.question;
+        document.getElementById('floatingQuizReturnBar').classList.remove('hidden');
+        document.getElementById('floatingPromptShort').textContent = q.promptShort || '地図上をクリックして解答';
+      });
+      document.getElementById('btnRestoreQuizModal').addEventListener('click', () => {
+        document.getElementById('quizModal').classList.remove('hidden');
+        document.getElementById('quizCanvasBanner').classList.add('hidden');
+        document.getElementById('floatingQuizReturnBar').classList.add('hidden');
+      });
+
+      // 初期状態セット＆アニメーション開始
+      initDictionaryTab();
+      selectPreset('winter');
+      updatePgfSimulator();
+      renderMainCanvas();
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
